@@ -1,0 +1,15 @@
+{
+  "about": "Local Three.js subset for Range v2. Built by tools/build-range-runtime.mjs from tools/range-runtime-entry.mjs.",
+  "three": "0.187.0",
+  "esbuild": "0.28.2",
+  "files": {
+    "three-range.module.js": {
+      "bytes": 548985,
+      "sha256": "5d995f76682f2e6be7c24e1adf2c88192f59f9bd79f7f104e6adcd4181090cef"
+    },
+    "LICENSE-three.txt": {
+      "bytes": 1081,
+      "sha256": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc"
+    }
+  }
+}

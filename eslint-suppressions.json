@@ -1,0 +1,132 @@
+{
+  "src/audio/AnalysisBundle.js": {
+    "no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/audio/OnsetDetector.js": {
+    "no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/core/DemoSong.js": {
+    "no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/lyrics/LyricGrounding.js": {
+    "no-useless-assignment": {
+      "count": 1
+    }
+  },
+  "src/lyrics/SongIdentity.js": {
+    "no-control-regex": {
+      "count": 2
+    }
+  },
+  "src/main.js": {
+    "no-unused-vars": {
+      "count": 3
+    }
+  },
+  "src/render/spectral.js": {
+    "no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/sim/SyncMonitor.js": {
+    "no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/ui/TitleBackdrop.js": {
+    "no-unused-vars": {
+      "count": 4
+    }
+  },
+  "src/utils/color.js": {
+    "no-useless-assignment": {
+      "count": 3
+    }
+  },
+  "src/world/NearField.js": {
+    "no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/world/ParticleField.js": {
+    "no-unused-vars": {
+      "count": 2
+    }
+  },
+  "src/world/dna/SongDNA.js": {
+    "no-useless-assignment": {
+      "count": 9
+    }
+  },
+  "test/cameraDirector.test.js": {
+    "no-unused-vars": {
+      "count": 1
+    }
+  },
+  "test/keyDirector.test.js": {
+    "no-unused-vars": {
+      "count": 2
+    }
+  },
+  "test/perf-governor.test.js": {
+    "no-unused-vars": {
+      "count": 1
+    },
+    "no-useless-assignment": {
+      "count": 2
+    }
+  },
+  "test/ridgePortrait.test.js": {
+    "no-unused-vars": {
+      "count": 2
+    }
+  },
+  "test/ridgeShape.test.js": {
+    "no-unused-vars": {
+      "count": 2
+    }
+  },
+  "test/starCatalogue.test.js": {
+    "no-unused-vars": {
+      "count": 1
+    }
+  },
+  "test/weatherDirector.test.js": {
+    "no-unused-vars": {
+      "count": 1
+    }
+  },
+  "tools/free-music.mjs": {
+    "no-useless-assignment": {
+      "count": 1
+    },
+    "no-useless-escape": {
+      "count": 1
+    }
+  },
+  "tools/song-meta.mjs": {
+    "no-sparse-arrays": {
+      "count": 1
+    },
+    "no-useless-assignment": {
+      "count": 1
+    },
+    "no-useless-escape": {
+      "count": 15
+    }
+  },
+  "tools/soulseek-bridge.mjs": {
+    "no-sparse-arrays": {
+      "count": 1
+    },
+    "no-unused-vars": {
+      "count": 1
+    }
+  }
+}

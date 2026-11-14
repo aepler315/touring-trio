@@ -1,0 +1,472 @@
+{
+ "credit": "Elevation: USGS 3DEP 1/3 arc-second DEM; composed stage of measured massifs from Sawtooth Range, Idaho; Crater Lake rim, Oregon; Teton Range, Wyoming; Sneffels Range, Colorado",
+ "sourceSha256": [
+  "e74ccd223967d153f5b098fb0847d0cf205f005c9de9159c2063f25e2e538ce6",
+  "0620bfa61bf4192a6b3f774d42d752210ad6c3275d3a0c585fc0fa392cb824b1",
+  "b9adba7fea91a214991368b780dfaff387d6c00f52156963cf97f8da98d097bf",
+  "5ee9631802371f315a3f542c2afe982d5090102e7b313fa1162d84a0def5ef80",
+  "b3d1c5e1d7dfba778e59b4cebc59765a63f4f34f0196db0acf30439b77b256d6",
+  "58ce26c612b21ba5d7a01aa0e64d4df7c3ace7531c57dfb19e0e56847f0de6f2",
+  "d2fde309093186ed72e1ad741277a31eef5ace3678be551fc23f7de09241e794",
+  "34bbf1ab95137d45af81bba804cfbd942ea7f9d353d7e0b31ea7ee72c33f14f5",
+  "09930a44096be83c6023c6d853c12d1571f428878691e4bfba81cdd17d9077b9",
+  "a19a985ea1d6370572bfaac2b7850bd90b49f28e9d10e3ad37c5ac17d4880e8f",
+  "6bd83b5e2b968341b2b0bd564493e276b13806a8ff883ebf13fba9e6f46713f2",
+  "05261301a68146caf7a15accec65300a68b7aa1cedd757e8d7ffa9e7eaf63b49"
+ ],
+ "view": {
+  "id": "song-range-pilot-b",
+  "regionId": "song-range-stage",
+  "biome": "CONIFER",
+  "camera": {
+   "eyeStartM": [
+    600,
+    2154.5,
+    19600
+   ],
+   "eyeEndM": [
+    -900,
+    2156.6,
+    19000
+   ],
+   "targetStartM": [
+    200,
+    2950,
+    -1500
+   ],
+   "targetEndM": [
+    -600,
+    3050,
+    -1500
+   ],
+   "fovYDeg": 32
+  }
+ },
+ "characterScores": {
+  "energy": 0.104,
+  "rawness": 0.087,
+  "grandeur": 0.339,
+  "dominance": 0.798
+ },
+ "archetype": "defiant",
+ "skylineFeatures": [
+  {
+   "reliefM": 1525.943603515625,
+   "slopeMPerKm": 29.49987781964111,
+   "peaksPer10Km": 0.3103524742789878,
+   "roughnessM": 34.675671588610705,
+   "dominance": 0.7820582007322889,
+   "summitM": 3575.943603515625,
+   "lengthKm": 257.7714264590812
+  },
+  {
+   "reliefM": 1522.65625,
+   "slopeMPerKm": 30.3761492683644,
+   "peaksPer10Km": 0.33052696470367743,
+   "roughnessM": 32.47614834186161,
+   "dominance": 0.7954284248332478,
+   "summitM": 3572.65625,
+   "lengthKm": 242.0377413737522
+  },
+  {
+   "reliefM": 1526.78662109375,
+   "slopeMPerKm": 28.512679088234915,
+   "peaksPer10Km": 0.26231947062012667,
+   "roughnessM": 39.50066841917793,
+   "dominance": 0.8176172958230608,
+   "summitM": 3576.78662109375,
+   "lengthKm": 228.72873240464847
+  }
+ ],
+ "manifestSha256": "027860017b5f8b3a03c1091caa159391e1f20e52828a0b211980bce0c5a3f43c",
+ "payloadSha256": "b7664e3639ebecc319ad41a9af9f8740d99094314894fea8f16c36a1679a44d6",
+ "payloadBytes": 738208,
+ "stats": {
+  "tiles": 558,
+  "desktop": {
+   "vertices": 516796,
+   "triangles": 993756,
+   "meshBytes": 18126624,
+   "surfaceTextureBytes": 26784432
+  },
+  "mobile": {
+   "vertices": 221342,
+   "triangles": 417216,
+   "meshBytes": 7662696,
+   "surfaceTextureBytes": 26784432
+  }
+ },
+ "landmarks": [
+  {
+   "name": "Grand Mogul",
+   "lonLat": null,
+   "publishedElevationM": null,
+   "localM": [
+    -12000,
+    -17420
+   ],
+   "demGroundM": 2759.5,
+   "demPeakWithin200mM": 2759.5
+  },
+  {
+   "name": "Sawtooth Range summit 3236 m",
+   "lonLat": null,
+   "publishedElevationM": null,
+   "localM": [
+    200,
+    -14240
+   ],
+   "demGroundM": 3044,
+   "demPeakWithin200mM": 3044
+  },
+  {
+   "name": "Crater Lake rim summit 2485 m",
+   "lonLat": null,
+   "publishedElevationM": null,
+   "localM": [
+    16860,
+    -13980
+   ],
+   "demGroundM": 2644.2,
+   "demPeakWithin200mM": 2644.2
+  },
+  {
+   "name": "Teton Range summit 3213 m",
+   "lonLat": null,
+   "publishedElevationM": null,
+   "localM": [
+    -14020,
+    -1760
+   ],
+   "demGroundM": 2908.6,
+   "demPeakWithin200mM": 2908.6
+  },
+  {
+   "name": "Mount Moran",
+   "lonLat": null,
+   "publishedElevationM": null,
+   "localM": [
+    -600,
+    -3120
+   ],
+   "demGroundM": 3581.7,
+   "demPeakWithin200mM": 3581.7
+  },
+  {
+   "name": "Teton Range summit 3367 m",
+   "lonLat": null,
+   "publishedElevationM": null,
+   "localM": [
+    15460,
+    -540
+   ],
+   "demGroundM": 3056.6,
+   "demPeakWithin200mM": 3056.6
+  },
+  {
+   "name": "Teton Range summit 3086 m",
+   "lonLat": null,
+   "publishedElevationM": null,
+   "localM": [
+    -6440,
+    10780
+   ],
+   "demGroundM": 2679.5,
+   "demPeakWithin200mM": 2679.5
+  },
+  {
+   "name": "Sneffels Range summit 2847 m",
+   "lonLat": null,
+   "publishedElevationM": null,
+   "localM": [
+    6040,
+    9860
+   ],
+   "demGroundM": 2468.4,
+   "demPeakWithin200mM": 2468.4
+  }
+ ],
+ "achievedErrorPx": {
+  "desktop": 0.999,
+  "mobile": 1.995
+ },
+ "despikedSamples": 0,
+ "gentleGroundSmoothingM": null,
+ "composition": {
+  "schema": "midio.song-range-stage",
+  "version": 1,
+  "template": "lake-amphitheatre-a",
+  "layout": "song-range-pilot-b",
+  "principal": {
+   "slot": "B2",
+   "pieceId": "teton-jackson-lake:mount-moran",
+   "name": "Mount Moran"
+  },
+  "stageGridSha256": "bed2097e9e3cb93f80f2f8e2e8327b51b305b1723bd11c339a14a8ad8eb5adb1",
+  "lakeLevelM": 2050,
+  "pieces": [
+   {
+    "slotId": "H1",
+    "row": "horizon",
+    "pieceId": "sawtooth-redfish-north:grand-mogul",
+    "name": "Grand Mogul",
+    "mirrored": false,
+    "tileOrigin": [
+     2,
+     1
+    ],
+    "tiles": [
+     8,
+     10
+    ],
+    "peakLocalM": [
+     -12000,
+     -17420
+    ],
+    "floorAtPeakM": 2050,
+    "peakReliefM": 710,
+    "stagePeakM": 2760,
+    "sourceView": "sawtooth-redfish-north",
+    "levelM": 2040
+   },
+   {
+    "slotId": "H2",
+    "row": "horizon",
+    "pieceId": "sawtooth-redfish-north:summit-3269",
+    "name": "Sawtooth Range summit 3236 m",
+    "mirrored": false,
+    "tileOrigin": [
+     12,
+     1
+    ],
+    "tiles": [
+     10,
+     10
+    ],
+    "peakLocalM": [
+     200,
+     -14240
+    ],
+    "floorAtPeakM": 2050,
+    "peakReliefM": 994,
+    "stagePeakM": 3044,
+    "sourceView": "sawtooth-redfish-north",
+    "levelM": 2138
+   },
+   {
+    "slotId": "H3",
+    "row": "horizon",
+    "pieceId": "crater-lake-watchman-east:summit-2485",
+    "name": "Crater Lake rim summit 2485 m",
+    "mirrored": true,
+    "tileOrigin": [
+     24,
+     1
+    ],
+    "tiles": [
+     8,
+     10
+    ],
+    "peakLocalM": [
+     16860,
+     -13980
+    ],
+    "floorAtPeakM": 2050,
+    "peakReliefM": 594,
+    "stagePeakM": 2644,
+    "sourceView": "crater-lake-watchman-east",
+    "levelM": 1670
+   },
+   {
+    "slotId": "B1",
+    "row": "back",
+    "pieceId": "teton-jackson-lake:summit-3266",
+    "name": "Teton Range summit 3213 m",
+    "mirrored": false,
+    "tileOrigin": [
+     4,
+     13
+    ],
+    "tiles": [
+     8,
+     5
+    ],
+    "peakLocalM": [
+     -14020,
+     -1760
+    ],
+    "floorAtPeakM": 2050,
+    "peakReliefM": 859,
+    "stagePeakM": 2909,
+    "sourceView": "teton-jackson-lake",
+    "levelM": 1944
+   },
+   {
+    "slotId": "B2",
+    "row": "back",
+    "pieceId": "teton-jackson-lake:mount-moran",
+    "name": "Mount Moran",
+    "mirrored": false,
+    "tileOrigin": [
+     14,
+     12
+    ],
+    "tiles": [
+     6,
+     7
+    ],
+    "peakLocalM": [
+     -600,
+     -3120
+    ],
+    "floorAtPeakM": 2050,
+    "peakReliefM": 1532,
+    "stagePeakM": 3582,
+    "sourceView": "teton-jackson-lake",
+    "levelM": 1944
+   },
+   {
+    "slotId": "B3",
+    "row": "back",
+    "pieceId": "teton-jackson-lake:summit-3329",
+    "name": "Teton Range summit 3367 m",
+    "mirrored": true,
+    "tileOrigin": [
+     22,
+     11
+    ],
+    "tiles": [
+     9,
+     10
+    ],
+    "peakLocalM": [
+     15460,
+     -540
+    ],
+    "floorAtPeakM": 2050,
+    "peakReliefM": 1007,
+    "stagePeakM": 3057,
+    "sourceView": "teton-jackson-lake",
+    "levelM": 2056
+   },
+   {
+    "slotId": "F1",
+    "row": "front",
+    "pieceId": "teton-jackson-lake:summit-3086",
+    "name": "Teton Range summit 3086 m",
+    "mirrored": false,
+    "tileOrigin": [
+     10,
+     21
+    ],
+    "tiles": [
+     6,
+     7
+    ],
+    "peakLocalM": [
+     -6440,
+     10780
+    ],
+    "floorAtPeakM": 2050,
+    "peakReliefM": 629,
+    "stagePeakM": 2679,
+    "sourceView": "teton-jackson-lake",
+    "levelM": 2426
+   },
+   {
+    "slotId": "F2",
+    "row": "front",
+    "pieceId": "san-juan-sneffels-north:summit-3086",
+    "name": "Sneffels Range summit 2847 m",
+    "mirrored": false,
+    "tileOrigin": [
+     19,
+     22
+    ],
+    "tiles": [
+     4,
+     4
+    ],
+    "peakLocalM": [
+     6040,
+     9860
+    ],
+    "floorAtPeakM": 2050,
+    "peakReliefM": 418,
+    "stagePeakM": 2468,
+    "sourceView": "san-juan-sneffels-north",
+    "levelM": 2084
+   }
+  ],
+  "sources": {
+   "sawtooth-redfish-north": {
+    "gridSha256": "95e759404ee0d86e566d17ee58c8b395c4267c7b8d08e4b7c94aa4598cff0d81",
+    "windowCache": "tile",
+    "tools": {
+     "gdal": "3.8.4",
+     "numpy": "1.26.4",
+     "python": "3.12.3"
+    },
+    "place": "Sawtooth Mountains, Idaho",
+    "label": "Sawtooth Range, Idaho",
+    "license": "Public domain (U.S. Government work); credit U.S. Geological Survey",
+    "urls": [
+     "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/historical/n44w116/USGS_13_n44w116_20260519.tif",
+     "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/historical/n44w115/USGS_13_n44w115_20260407.tif",
+     "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/historical/n45w116/USGS_13_n45w116_20260519.tif",
+     "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/historical/n45w115/USGS_13_n45w115_20260407.tif"
+    ]
+   },
+   "crater-lake-watchman-east": {
+    "gridSha256": "d48d968c3ac6e804f839d49672ebf490526f84a30f53592fe75accad241740be",
+    "windowCache": "tile",
+    "tools": {
+     "gdal": "3.8.4",
+     "numpy": "1.26.4",
+     "python": "3.12.3"
+    },
+    "place": "Cascade Range, Oregon",
+    "label": "Crater Lake rim, Oregon",
+    "license": "Public domain (U.S. Government work); credit U.S. Geological Survey",
+    "urls": [
+     "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/historical/n43w123/USGS_13_n43w123_20260818.tif",
+     "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/historical/n43w122/USGS_13_n43w122_20260601.tif",
+     "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/historical/n44w123/USGS_13_n44w123_20260202.tif",
+     "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/historical/n44w122/USGS_13_n44w122_20261027.tif"
+    ]
+   },
+   "teton-jackson-lake": {
+    "gridSha256": "711784f1bc689b09b92f0964d815d732e53885075dfe9aef2948b45dd901f5f5",
+    "windowCache": "tile",
+    "tools": {
+     "gdal": "3.8.4",
+     "numpy": "1.26.4",
+     "python": "3.12.3"
+    },
+    "place": "Jackson Lake, Wyoming",
+    "label": "Teton Range, Wyoming",
+    "license": "Public domain (U.S. Government work); credit U.S. Geological Survey",
+    "urls": [
+     "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/historical/n44w111/USGS_13_n44w111_20250122.tif",
+     "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/historical/n45w111/USGS_13_n45w111_20250122.tif"
+    ]
+   },
+   "san-juan-sneffels-north": {
+    "gridSha256": "515ff94f10e6d1551778c264a41d8078c9c89503ad00995fc4c21bee3e13b98b",
+    "windowCache": "tile",
+    "tools": {
+     "gdal": "3.8.4",
+     "numpy": "1.26.4",
+     "python": "3.12.3"
+    },
+    "place": "San Juan Mountains, Colorado",
+    "label": "Sneffels Range, Colorado",
+    "license": "Public domain (U.S. Government work); credit U.S. Geological Survey",
+    "urls": [
+     "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/historical/n38w108/USGS_13_n38w108_20260630.tif",
+     "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/historical/n39w108/USGS_13_n39w108_20260630.tif"
+    ]
+   }
+  }
+ }
+}

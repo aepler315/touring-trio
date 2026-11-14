@@ -1,0 +1,225 @@
+// Adapt a registered world to one song.
+//
+// Measurement lives in SongProfile. Ranking lives in WorldScore. This
+// module is the construction path: keep the world's identity and renderer,
+// generate only the palette / geometry / response controls that world
+// actually consumes, and record a degraded capability when a step fails.
+// Internal fit is a separate question — an adapted world is still that
+// world whatever its fit readout says.
+import { clamp, clamp01, hashSeed } from '../utils/math.js';
+import { buildSongProfile, PROFILE_VERSION } from '../audio/SongProfile.js';
+import { buildSongDNA } from './dna/SongDNA.js';
+import {
+  buildShapeGrammar, deriveTerrainParams, pickCharacterScheme, CHARACTER_SCHEMES,
+  RIDGE_TERRAIN_KEYS, ROLLING_TERRAIN_KEYS,
+} from './dna/ShapeGrammar.js';
+import { identityFor } from './WorldIdentity.js';
+
+export const ADAPT_VERSION = 1;
+
+/** Per-kind supported controls. Geometry tokens map onto the silhouette
+ *  path BiomeManager already takes; a token that is not listed is not sent.
+ *  Both registered worlds are the alpine kind; any other kind reads alpine. */
+export const KIND_CAPABILITIES = {
+  alpine: {
+    palette: 'painterly',
+    geometry: ['ridge', 'rolling', 'characterScheme'],
+    materialMix: 0.22,
+    response: { smoothingMs: 1200, accentCooldownMs: 180, maxAccents: 4, macroMs: 8000 },
+  },
+};
+
+export function capabilitiesFor(kind) {
+  return KIND_CAPABILITIES[kind] || KIND_CAPABILITIES.alpine;
+}
+
+function pickKeys(source, keys) {
+  const out = {};
+  for (const k of keys) {
+    if (source[k] != null) out[k] = source[k];
+  }
+  return out;
+}
+
+export function filterTerrainMods(kind, full) {
+  if (!full) return null;
+  const geo = capabilitiesFor(kind).geometry;
+  const out = {};
+  if (geo.includes('ridge')) Object.assign(out, pickKeys(full, RIDGE_TERRAIN_KEYS));
+  if (geo.includes('rolling')) Object.assign(out, pickKeys(full, ROLLING_TERRAIN_KEYS));
+  return Object.keys(out).length ? out : null;
+}
+
+export function densityBand(onset) {
+  const v = clamp01(onset);
+  if (v < 0.22) return 'sparse';
+  if (v > 0.58) return 'dense';
+  return 'mid';
+}
+
+/**
+ * World-specific response ranges, then sparse/dense shaping.
+ * Quiet input never gets a lifted ambient floor — silence stays still.
+ */
+export function responseConfigFor(kind, profile) {
+  const caps = capabilitiesFor(kind);
+  const watch = profile?.watch || {};
+  const onset = clamp01(watch.onset ?? 0);
+  const energyMean = clamp01(watch.energyMean ?? 0);
+  const dyn = clamp01(watch.dyn ?? 0);
+  const band = densityBand(onset);
+  const quiet = energyMean < 0.14 && dyn < 0.22;
+  const base = { ...caps.response };
+
+  let accentGain = 0.75;
+  let accentDecayMs = 150;
+  let accentWindowMs = 800;
+  let ambientScale = 1;
+  let smoothingMs = base.smoothingMs;
+  let macroMs = base.macroMs;
+  let maxAccents = base.maxAccents;
+  let accentCooldownMs = base.accentCooldownMs;
+
+  if (band === 'sparse') {
+    smoothingMs = Math.round(base.smoothingMs * 0.9);
+    accentGain = 1;
+    accentDecayMs = 240;
+    accentWindowMs = 900;
+    maxAccents = Math.max(1, Math.round(base.maxAccents * 0.6));
+    ambientScale = 0.7;
+  } else if (band === 'dense') {
+    smoothingMs = Math.round(base.smoothingMs * 1.35);
+    macroMs = Math.round(base.macroMs * 1.35);
+    accentGain = 0.42;
+    accentDecayMs = 110;
+    accentWindowMs = 420;
+    accentCooldownMs = Math.round(base.accentCooldownMs * 1.4);
+    ambientScale = 0.85;
+  }
+
+  if (quiet) {
+    ambientScale = Math.min(ambientScale, 0.35);
+    accentGain = Math.min(accentGain, onset);
+  }
+
+  return Object.freeze({
+    smoothingMs: clamp(smoothingMs, 60, 4000),
+    accentCooldownMs: clamp(accentCooldownMs, 40, 1200),
+    maxAccents: clamp(maxAccents, 1, 8),
+    macroMs: clamp(macroMs, 2000, 16000),
+    accentGain: clamp01(accentGain),
+    accentDecayMs: clamp(accentDecayMs, 60, 400),
+    accentWindowMs: clamp(accentWindowMs, 200, 1200),
+    ambientScale: clamp01(ambientScale),
+    band,
+    quiet,
+  });
+}
+
+function asProfile(songProfile, data) {
+  if (songProfile?.version === PROFILE_VERSION && songProfile.watch) return songProfile;
+  if (data?.profile?.version === PROFILE_VERSION) return data.profile;
+  if (data?.songProfile?.version === PROFILE_VERSION) return data.songProfile;
+  const built = buildSongProfile(data || {});
+  if (songProfile && typeof songProfile.drive === 'number') {
+    return { ...built, watch: { ...built.watch, ...songProfile } };
+  }
+  return built;
+}
+
+export function instanceIdFor(baseId, profile) {
+  const w = profile?.watch || {};
+  const key = [
+    baseId,
+    profile?.version ?? 0,
+    profile?.durationMs ?? 0,
+    w.drive, w.onset, w.bpm, w.energyMean, w.contrast,
+  ].join('|');
+  return `${baseId}:${hashSeed(key).toString(16)}`;
+}
+
+/**
+ * @returns {{ world, proof, baseId, degraded }}
+ * `world.id` is the playback overlay ('custom', or the registered ID for
+ * manual-only fixtures). `world.registeredId` is always the stable gallery id.
+ * `world.instanceId` is per-song so a previous adaptation cannot stick.
+ */
+export function adaptWorld(baseWorld, songProfile, data = null) {
+  const base = baseWorld;
+  if (!base?.id || !base.kind) {
+    throw new Error('adaptWorld requires a registered world');
+  }
+  const profile = asProfile(songProfile, data);
+  const caps = capabilitiesFor(base.kind);
+  const identity = identityFor(base.kind);
+  const instanceId = instanceIdFor(base.id, profile);
+  const degraded = { dna: false, palette: false, geometry: false };
+  const proof = { dna: null, adaptVersion: ADAPT_VERSION };
+
+  const overlayId = base.manualOnly
+    ? base.id
+    : 'custom';
+
+  // Real biomes are real places: their colours are never synthesized from
+  // the song. The song's DNA still shapes the invented terrain below.
+  const palettes = base.palettes, temperature = base.temperature, cast = base.cast;
+  let terrainMods = null;
+  let characterScheme = null;
+  let dna = null;
+
+  {
+    try {
+      dna = buildSongDNA({ ...(data || {}), profile, structure: data?.structure ?? null });
+    } catch (err) {
+      console.warn('[WorldAdaptation] buildSongDNA failed; stock identity only:', err);
+      proof.dna = { error: String(err?.message || err) };
+      degraded.dna = true;
+    }
+
+    if (dna) {
+      try {
+        const grammar = buildShapeGrammar(dna);
+        const full = deriveTerrainParams(grammar);
+        terrainMods = filterTerrainMods(base.kind, full);
+        if (caps.geometry.includes('characterScheme')) {
+          characterScheme = CHARACTER_SCHEMES[pickCharacterScheme(grammar)];
+        }
+      } catch (err) {
+        console.warn('[WorldAdaptation] geometry derivation failed; stock terrain:', err);
+        degraded.geometry = true;
+      }
+    }
+  }
+
+  const response = responseConfigFor(base.kind, profile);
+
+  const world = {
+    id: overlayId,
+    registeredId: base.id,
+    instanceId,
+    name: base.name,
+    tagline: base.tagline,
+    kind: base.kind,
+    aerial: base.aerial,
+    renderer: base.renderer,
+    manualOnly: !!base.manualOnly,
+    realBiomes: !!base.realBiomes,
+    custom: overlayId === 'custom',
+    baseId: base.id,
+    comfort: base.comfort,
+    channels: base.channels,
+    prefer: base.prefer,
+    affinity: base.affinity,
+    palettes,
+    temperature,
+    cast,
+    terrainMods,
+    characterScheme,
+    response,
+    capabilities: caps,
+    identity,
+    degraded,
+  };
+
+  return { world, proof, baseId: base.id, degraded };
+}

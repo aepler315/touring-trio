@@ -1,0 +1,454 @@
+{
+ "credit": "Elevation: USGS 3DEP 1/3 arc-second DEM; composed stage of measured massifs from Sawtooth Range, Idaho; Teton Range, Wyoming; Crater Lake rim, Oregon",
+ "sourceSha256": [
+  "e74ccd223967d153f5b098fb0847d0cf205f005c9de9159c2063f25e2e538ce6",
+  "0620bfa61bf4192a6b3f774d42d752210ad6c3275d3a0c585fc0fa392cb824b1",
+  "b9adba7fea91a214991368b780dfaff387d6c00f52156963cf97f8da98d097bf",
+  "5ee9631802371f315a3f542c2afe982d5090102e7b313fa1162d84a0def5ef80",
+  "09930a44096be83c6023c6d853c12d1571f428878691e4bfba81cdd17d9077b9",
+  "a19a985ea1d6370572bfaac2b7850bd90b49f28e9d10e3ad37c5ac17d4880e8f",
+  "b3d1c5e1d7dfba778e59b4cebc59765a63f4f34f0196db0acf30439b77b256d6",
+  "58ce26c612b21ba5d7a01aa0e64d4df7c3ace7531c57dfb19e0e56847f0de6f2",
+  "d2fde309093186ed72e1ad741277a31eef5ace3678be551fc23f7de09241e794",
+  "34bbf1ab95137d45af81bba804cfbd942ea7f9d353d7e0b31ea7ee72c33f14f5"
+ ],
+ "view": {
+  "id": "song-range-pilot-a",
+  "regionId": "song-range-stage",
+  "biome": "CONIFER",
+  "camera": {
+   "eyeStartM": [
+    600,
+    2154.5,
+    19600
+   ],
+   "eyeEndM": [
+    -900,
+    2156.6,
+    19000
+   ],
+   "targetStartM": [
+    200,
+    2950,
+    -1500
+   ],
+   "targetEndM": [
+    -600,
+    3050,
+    -1500
+   ],
+   "fovYDeg": 32
+  }
+ },
+ "characterScores": {
+  "energy": 0.134,
+  "rawness": 0.109,
+  "grandeur": 0.357,
+  "dominance": 0.661
+ },
+ "archetype": "brooding",
+ "skylineFeatures": [
+  {
+   "reliefM": 1657.92919921875,
+   "slopeMPerKm": 42.42429135231788,
+   "peaksPer10Km": 0.4792116748991387,
+   "roughnessM": 40.82979532573697,
+   "dominance": 0.6448306095323756,
+   "summitM": 3707.92919921875,
+   "lengthKm": 208.67605118562136
+  },
+  {
+   "reliefM": 1604.194091796875,
+   "slopeMPerKm": 46.0116812900348,
+   "peaksPer10Km": 0.521874434589369,
+   "roughnessM": 40.06337638229298,
+   "dominance": 0.6542108629737814,
+   "summitM": 3726.47998046875,
+   "lengthKm": 191.61697406902846
+  },
+  {
+   "reliefM": 1555.47119140625,
+   "slopeMPerKm": 62.415302178673066,
+   "peaksPer10Km": 0.5756184021824712,
+   "roughnessM": 36.84633546564714,
+   "dominance": 0.6832626769483348,
+   "summitM": 3701.64111328125,
+   "lengthKm": 138.9809632504417
+  }
+ ],
+ "manifestSha256": "20d9443421ed62579e0abfb6571e64163bd4759befbf4cdef31410278dcf2099",
+ "payloadSha256": "6165fab078a3e1c72e1fa13e80e4249afa0d219e805a0263cbfb81be90a72a3c",
+ "payloadBytes": 791499,
+ "stats": {
+  "tiles": 599,
+  "desktop": {
+   "vertices": 608048,
+   "triangles": 1170958,
+   "meshBytes": 21348072,
+   "surfaceTextureBytes": 26784432
+  },
+  "mobile": {
+   "vertices": 255703,
+   "triangles": 483064,
+   "meshBytes": 8865204,
+   "surfaceTextureBytes": 26784432
+  }
+ },
+ "landmarks": [
+  {
+   "name": "Sawtooth Range summit 3001 m",
+   "lonLat": null,
+   "publishedElevationM": null,
+   "localM": [
+    -12560,
+    -16300
+   ],
+   "demGroundM": 2926,
+   "demPeakWithin200mM": 2926
+  },
+  {
+   "name": "Teton Range summit 3459 m",
+   "lonLat": null,
+   "publishedElevationM": null,
+   "localM": [
+    -1100,
+    -15520
+   ],
+   "demGroundM": 3158.7,
+   "demPeakWithin200mM": 3158.7
+  },
+  {
+   "name": "Mount Scott",
+   "lonLat": null,
+   "publishedElevationM": null,
+   "localM": [
+    14000,
+    -14640
+   ],
+   "demGroundM": 2905.6,
+   "demPeakWithin200mM": 2905.6
+  },
+  {
+   "name": "Sawtooth Range summit 3061 m",
+   "lonLat": null,
+   "publishedElevationM": null,
+   "localM": [
+    -10140,
+    -3100
+   ],
+   "demGroundM": 2936.6,
+   "demPeakWithin200mM": 2936.6
+  },
+  {
+   "name": "Grand Teton",
+   "lonLat": null,
+   "publishedElevationM": null,
+   "localM": [
+    1060,
+    -1220
+   ],
+   "demGroundM": 3729.6,
+   "demPeakWithin200mM": 3729.6
+  },
+  {
+   "name": "Heyburn Mountain",
+   "lonLat": null,
+   "publishedElevationM": null,
+   "localM": [
+    11640,
+    -3260
+   ],
+   "demGroundM": 2941.7,
+   "demPeakWithin200mM": 2941.7
+  },
+  {
+   "name": "Crater Lake rim summit 2343 m",
+   "lonLat": null,
+   "publishedElevationM": null,
+   "localM": [
+    -3800,
+    8140
+   ],
+   "demGroundM": 2476.6,
+   "demPeakWithin200mM": 2476.6
+  },
+  {
+   "name": "Crater Lake rim summit 2214 m",
+   "lonLat": null,
+   "publishedElevationM": null,
+   "localM": [
+    2740,
+    10180
+   ],
+   "demGroundM": 2569.4,
+   "demPeakWithin200mM": 2569.4
+  }
+ ],
+ "achievedErrorPx": {
+  "desktop": 0.993,
+  "mobile": 1.977
+ },
+ "despikedSamples": 0,
+ "gentleGroundSmoothingM": null,
+ "composition": {
+  "schema": "midio.song-range-stage",
+  "version": 1,
+  "template": "lake-amphitheatre-a",
+  "layout": "song-range-pilot-a",
+  "principal": {
+   "slot": "B2",
+   "pieceId": "teton-jackson-lake:grand-teton",
+   "name": "Grand Teton"
+  },
+  "stageGridSha256": "483bac083c739012c9fda4dda993d1c010a3d6ecfc6b8369b8dfc8711ae96861",
+  "lakeLevelM": 2050,
+  "pieces": [
+   {
+    "slotId": "H1",
+    "row": "horizon",
+    "pieceId": "sawtooth-redfish-north:summit-3001",
+    "name": "Sawtooth Range summit 3001 m",
+    "mirrored": false,
+    "tileOrigin": [
+     1,
+     1
+    ],
+    "tiles": [
+     10,
+     10
+    ],
+    "peakLocalM": [
+     -12560,
+     -16300
+    ],
+    "floorAtPeakM": 2050,
+    "peakReliefM": 876,
+    "stagePeakM": 2926,
+    "sourceView": "sawtooth-redfish-north",
+    "levelM": 2072
+   },
+   {
+    "slotId": "H2",
+    "row": "horizon",
+    "pieceId": "teton-jackson-lake:summit-3459",
+    "name": "Teton Range summit 3459 m",
+    "mirrored": false,
+    "tileOrigin": [
+     12,
+     2
+    ],
+    "tiles": [
+     10,
+     8
+    ],
+    "peakLocalM": [
+     -1100,
+     -15520
+    ],
+    "floorAtPeakM": 2050,
+    "peakReliefM": 1109,
+    "stagePeakM": 3159,
+    "sourceView": "teton-jackson-lake",
+    "levelM": 2104
+   },
+   {
+    "slotId": "H3",
+    "row": "horizon",
+    "pieceId": "crater-lake-watchman-east:mount-scott",
+    "name": "Mount Scott",
+    "mirrored": false,
+    "tileOrigin": [
+     23,
+     2
+    ],
+    "tiles": [
+     10,
+     8
+    ],
+    "peakLocalM": [
+     14000,
+     -14640
+    ],
+    "floorAtPeakM": 2050,
+    "peakReliefM": 856,
+    "stagePeakM": 2906,
+    "sourceView": "crater-lake-watchman-east",
+    "levelM": 1842
+   },
+   {
+    "slotId": "B1",
+    "row": "back",
+    "pieceId": "sawtooth-redfish-north:summit-3122",
+    "name": "Sawtooth Range summit 3061 m",
+    "mirrored": false,
+    "tileOrigin": [
+     5,
+     13
+    ],
+    "tiles": [
+     7,
+     6
+    ],
+    "peakLocalM": [
+     -10140,
+     -3100
+    ],
+    "floorAtPeakM": 2050,
+    "peakReliefM": 887,
+    "stagePeakM": 2937,
+    "sourceView": "sawtooth-redfish-north",
+    "levelM": 1554
+   },
+   {
+    "slotId": "B2",
+    "row": "back",
+    "pieceId": "teton-jackson-lake:grand-teton",
+    "name": "Grand Teton",
+    "mirrored": false,
+    "tileOrigin": [
+     13,
+     12
+    ],
+    "tiles": [
+     8,
+     7
+    ],
+    "peakLocalM": [
+     1060,
+     -1220
+    ],
+    "floorAtPeakM": 2050,
+    "peakReliefM": 1680,
+    "stagePeakM": 3730,
+    "sourceView": "teton-jackson-lake",
+    "levelM": 1944
+   },
+   {
+    "slotId": "B3",
+    "row": "back",
+    "pieceId": "sawtooth-redfish-north:heyburn-mountain",
+    "name": "Heyburn Mountain",
+    "mirrored": true,
+    "tileOrigin": [
+     22,
+     12
+    ],
+    "tiles": [
+     8,
+     7
+    ],
+    "peakLocalM": [
+     11640,
+     -3260
+    ],
+    "floorAtPeakM": 2050,
+    "peakReliefM": 892,
+    "stagePeakM": 2942,
+    "sourceView": "sawtooth-redfish-north",
+    "levelM": 1554
+   },
+   {
+    "slotId": "F1",
+    "row": "front",
+    "pieceId": "crater-lake-watchman-east:summit-2343",
+    "name": "Crater Lake rim summit 2343 m",
+    "mirrored": false,
+    "tileOrigin": [
+     10,
+     22
+    ],
+    "tiles": [
+     7,
+     5
+    ],
+    "peakLocalM": [
+     -3800,
+     8140
+    ],
+    "floorAtPeakM": 2050,
+    "peakReliefM": 427,
+    "stagePeakM": 2477,
+    "sourceView": "crater-lake-watchman-east",
+    "levelM": 1914
+   },
+   {
+    "slotId": "F2",
+    "row": "front",
+    "pieceId": "crater-lake-watchman-east:summit-2214",
+    "name": "Crater Lake rim summit 2214 m",
+    "mirrored": true,
+    "tileOrigin": [
+     18,
+     21
+    ],
+    "tiles": [
+     6,
+     6
+    ],
+    "peakLocalM": [
+     2740,
+     10180
+    ],
+    "floorAtPeakM": 2050,
+    "peakReliefM": 519,
+    "stagePeakM": 2569,
+    "sourceView": "crater-lake-watchman-east",
+    "levelM": 1440
+   }
+  ],
+  "sources": {
+   "sawtooth-redfish-north": {
+    "gridSha256": "95e759404ee0d86e566d17ee58c8b395c4267c7b8d08e4b7c94aa4598cff0d81",
+    "windowCache": "tile",
+    "tools": {
+     "gdal": "3.8.4",
+     "numpy": "1.26.4",
+     "python": "3.12.3"
+    },
+    "place": "Sawtooth Mountains, Idaho",
+    "label": "Sawtooth Range, Idaho",
+    "license": "Public domain (U.S. Government work); credit U.S. Geological Survey",
+    "urls": [
+     "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/historical/n44w116/USGS_13_n44w116_20260519.tif",
+     "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/historical/n44w115/USGS_13_n44w115_20260407.tif",
+     "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/historical/n45w116/USGS_13_n45w116_20260519.tif",
+     "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/historical/n45w115/USGS_13_n45w115_20260407.tif"
+    ]
+   },
+   "teton-jackson-lake": {
+    "gridSha256": "711784f1bc689b09b92f0964d815d732e53885075dfe9aef2948b45dd901f5f5",
+    "windowCache": "tile",
+    "tools": {
+     "gdal": "3.8.4",
+     "numpy": "1.26.4",
+     "python": "3.12.3"
+    },
+    "place": "Jackson Lake, Wyoming",
+    "label": "Teton Range, Wyoming",
+    "license": "Public domain (U.S. Government work); credit U.S. Geological Survey",
+    "urls": [
+     "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/historical/n44w111/USGS_13_n44w111_20250122.tif",
+     "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/historical/n45w111/USGS_13_n45w111_20250122.tif"
+    ]
+   },
+   "crater-lake-watchman-east": {
+    "gridSha256": "d48d968c3ac6e804f839d49672ebf490526f84a30f53592fe75accad241740be",
+    "windowCache": "tile",
+    "tools": {
+     "gdal": "3.8.4",
+     "numpy": "1.26.4",
+     "python": "3.12.3"
+    },
+    "place": "Cascade Range, Oregon",
+    "label": "Crater Lake rim, Oregon",
+    "license": "Public domain (U.S. Government work); credit U.S. Geological Survey",
+    "urls": [
+     "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/historical/n43w123/USGS_13_n43w123_20260818.tif",
+     "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/historical/n43w122/USGS_13_n43w122_20260601.tif",
+     "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/historical/n44w123/USGS_13_n44w123_20260202.tif",
+     "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/historical/n44w122/USGS_13_n44w122_20261027.tif"
+    ]
+   }
+  }
+ }
+}

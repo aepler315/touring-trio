@@ -1,0 +1,208 @@
+{
+  "version": 1,
+  "kind": "matrix",
+  "note": "Bounded VFX coverage: every governor shedding boundary (q0, q2-q6), Depth pixel/Pixel/Palette and a lake and an inland view, spread across cases instead of a Cartesian product. Two continuous cases draw every frame of a short history. Run one case per capture with --case.",
+  "settings": {
+    "width": 640,
+    "height": 360,
+    "seed": 315,
+    "quality": 0,
+    "view": "teton-jackson-lake",
+    "biome": "CONIFER",
+    "fps": 12,
+    "mode": "sparse"
+  },
+  "songs": [
+    {
+      "id": "contrast",
+      "fixture": "contrast",
+      "seconds": 24,
+      "timesMs": [
+        6000,
+        12000,
+        20000
+      ],
+      "clips": [
+        {
+          "startMs": 12000,
+          "durationMs": 1000
+        }
+      ]
+    },
+    {
+      "id": "contrast-history",
+      "fixture": "contrast",
+      "seconds": 24,
+      "timesMs": [
+        1500
+      ],
+      "clips": []
+    }
+  ],
+  "cases": [
+    {
+      "id": "q0-depth-lake-history",
+      "covers": "q0, depth pixel, lake, continuous from zero",
+      "settings": {
+        "mode": "continuous",
+        "presentation": {
+          "version": 2,
+          "look": "pixel",
+          "quality": "auto",
+          "palette": "world",
+          "dither": 0.35,
+          "ditherMode": "selective",
+          "pixelGrid": "classic",
+          "pixelScale": "original",
+          "scaling": "fit"
+        }
+      },
+      "songs": [
+        "contrast-history"
+      ]
+    },
+    {
+      "id": "q2-depth-inland",
+      "covers": "q2 (2x MSAA), depth pixel, inland",
+      "settings": {
+        "quality": 2,
+        "view": "panamint-dantes-view",
+        "biome": "DESERT",
+        "presentation": {
+          "version": 2,
+          "look": "pixel",
+          "quality": "auto",
+          "palette": "world",
+          "dither": 0.35,
+          "ditherMode": "selective",
+          "pixelGrid": "classic",
+          "pixelScale": "original",
+          "scaling": "fit"
+        }
+      },
+      "songs": [
+        "contrast"
+      ]
+    },
+    {
+      "id": "q3-pixel-lake",
+      "covers": "q3 (edges/fog/shafts shed), pixel, lake",
+      "settings": {
+        "quality": 3,
+        "presentation": {
+          "version": 1,
+          "look": "pixel",
+          "quality": "auto",
+          "palette": "range32",
+          "dither": 0,
+          "scaling": "fit"
+        }
+      },
+      "songs": [
+        "contrast"
+      ]
+    },
+    {
+      "id": "q4-palette-inland",
+      "covers": "q4, palette, inland",
+      "settings": {
+        "quality": 4,
+        "view": "panamint-dantes-view",
+        "biome": "DESERT",
+        "presentation": {
+          "version": 1,
+          "look": "palette",
+          "quality": "auto",
+          "palette": "range32",
+          "dither": 0.35,
+          "scaling": "fit"
+        }
+      },
+      "songs": [
+        "contrast"
+      ]
+    },
+    {
+      "id": "q5-depth-lake",
+      "covers": "q5, depth pixel, lake",
+      "settings": {
+        "quality": 5,
+        "presentation": {
+          "version": 2,
+          "look": "pixel",
+          "quality": "auto",
+          "palette": "world",
+          "dither": 0.35,
+          "ditherMode": "selective",
+          "pixelGrid": "classic",
+          "pixelScale": "original",
+          "scaling": "fit"
+        }
+      },
+      "songs": [
+        "contrast"
+      ]
+    },
+    {
+      "id": "q6-pixel-inland",
+      "covers": "q6 (deepest rung), pixel, inland",
+      "settings": {
+        "quality": 6,
+        "view": "panamint-dantes-view",
+        "biome": "DESERT",
+        "presentation": {
+          "version": 1,
+          "look": "pixel",
+          "quality": "auto",
+          "palette": "range32",
+          "dither": 0,
+          "scaling": "fit"
+        }
+      },
+      "songs": [
+        "contrast"
+      ]
+    },
+    {
+      "id": "q0-palette-lake",
+      "covers": "q0, palette, lake",
+      "settings": {
+        "presentation": {
+          "version": 1,
+          "look": "palette",
+          "quality": "auto",
+          "palette": "range32",
+          "dither": 0.35,
+          "scaling": "fit"
+        }
+      },
+      "songs": [
+        "contrast"
+      ]
+    },
+    {
+      "id": "q2-depth-inland-history",
+      "covers": "q2, depth pixel, inland, continuous from zero",
+      "settings": {
+        "quality": 2,
+        "view": "panamint-dantes-view",
+        "biome": "DESERT",
+        "mode": "continuous",
+        "presentation": {
+          "version": 2,
+          "look": "pixel",
+          "quality": "auto",
+          "palette": "world",
+          "dither": 0.35,
+          "ditherMode": "selective",
+          "pixelGrid": "classic",
+          "pixelScale": "original",
+          "scaling": "fit"
+        }
+      },
+      "songs": [
+        "contrast-history"
+      ]
+    }
+  ]
+}
