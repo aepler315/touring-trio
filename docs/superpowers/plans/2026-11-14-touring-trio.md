@@ -59,4 +59,4 @@ preparation and uses a fixed water-level camera with horizontal parallax.
 - [x] Record requests, frame costs and graphics ownership honestly.
 - [x] Review rendered images, run full tests, investigate failures and get a
   fresh whole-change review.
-- [ ] Commit, create private `aepler315/touring-trio`, push and verify remote.
+- [x] Commit, create private `aepler315/touring-trio`, push and verify remote.

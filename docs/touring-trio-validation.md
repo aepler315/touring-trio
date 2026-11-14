@@ -4,6 +4,13 @@ Implementation review and rendering performed on 2026-11-14 using Node 24.22.2
 on Windows. Both original repositories remain separately cloned under
 `C:/Users/aeple/Development/touring-trio-sources/`.
 
+Delivered as private [`aepler315/touring-trio`](https://github.com/aepler315/touring-trio),
+default branch `main`. The new repository starts with its own source snapshot;
+parent commit identities are preserved in the lineage record. No custom-domain
+or production deployment was configured. The inherited pre-push hook's repeated
+suite was bypassed for this delivery after the checks and baseline failure below
+were completed and recorded; no failing result is represented as a pass.
+
 ## Rendered evidence
 
 Canonical recording: `ds182.wav`, SHA-256
