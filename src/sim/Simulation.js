@@ -1,4 +1,6 @@
 import { NEUTRAL_LENS } from '../render/CameraLens.js';
+import { TrioPerformance } from './TrioPerformance.js';
+import { touringSceneEnabled, touringCameraAt } from '../world/TouringScene.js';
 // Listening simulation owns transport, musical context, scenery and tap calibration.
 // Stage coordinates are independent of any performer or presentation backend.
 import { Role } from '../core/NoteEvent.js';
@@ -15,7 +17,6 @@ import { KeyDirector } from './KeyDirector.js';
 import { CodaDirector } from './CodaDirector.js';
 import { FilmFinish } from '../render/FilmFinish.js';
 import { BiomeManager } from '../world/BiomeManager.js';
-import { alpineTerrainProfiles } from '../world/terrain/loadTerrain.js';
 import { getWorld, resolveWorldId } from '../world/Worlds.js';
 import { FractureEngine } from '../world/FractureEngine.js';
 import { GroundField } from '../world/GroundField.js';
@@ -39,6 +40,10 @@ import { CueKind } from '../core/ConductorTrack.js';
 import { compileLandscapeSources } from '../world/alpine/RangeNarrative.js';
 
 const WORLD_SPEED_PX_S = 220;
+// Geographic comparison keeps its bundled denied-asset fallback. Loading it
+// only on an opted-out page keeps elevation bytes out of the touring scene.
+const bundledTerrainProfiles = touringSceneEnabled() ? () => null
+  : (await import('../world/terrain/loadTerrain.js')).alpineTerrainProfiles;
 
 export class Simulation {
   constructor(conductor, paramBus, {
@@ -53,6 +58,7 @@ export class Simulation {
     residency = null,
     chapterState = null,
     rangeListening = true,
+    touringScene = touringSceneEnabled(),
     ridgeMusicSession = null,
     // Set while the song is playing on its opening analysis only: how far
     // the timeline actually reaches (OpeningAnalysis.js asOpening).
@@ -61,6 +67,7 @@ export class Simulation {
     this.conductor = conductor;
     this.paramBus = paramBus;
     this.energyCurves = energyCurves;
+    this.touringTrio = !!touringScene;
     // Every song plays in Landscape; a missing or retired world id resolves
     // to it.
     this.worldId = resolveWorldId(worldId);
@@ -87,10 +94,13 @@ export class Simulation {
       counts: lanes,
     };
     this.rangeListening = !!rangeListening;
-    this.stageAnchor = { x: 220, groundY: 625 };
+    const touringCamera = touringCameraAt(0, { width: canvasWidth, height: canvasHeight });
+    this.stageAnchor = this.touringTrio ? { x: touringCamera.originX, groundY: touringCamera.groundY }
+      : { x: 220, groundY: 625 };
 
     // Deprecated inert pose alias; stageAnchor owns the world origin.
-    this.midio = { screenX: 220, groundY: 625, renderY: 625, scaleX: 1, scaleY: 1, leanDeg: 0 };
+    this.midio = { screenX: this.stageAnchor.x, groundY: this.stageAnchor.groundY,
+      renderY: this.stageAnchor.groundY, scaleX: 1, scaleY: 1, leanDeg: 0 };
 
     this.beatAnchor = new BeatAnchor(60000 / bpm);
     this.songBeat = new SongBeatTransport({ ...conductor.beatMetadata, bpm: conductor.beatMetadata?.bpm ?? bpm });
@@ -145,15 +155,17 @@ export class Simulation {
       chapterState,
       conductorSchedule: conductorCues ? conductorCues.scheduleCues : null,
       worldId: this.worldId,
+      touringTrio: this.touringTrio,
 
-      terrainProfiles: getWorld(this.worldId)?.realBiomes
-        ? (terrainProfiles || alpineTerrainProfiles()) : null,
+      terrainProfiles: !this.touringTrio && getWorld(this.worldId)?.realBiomes
+        ? (terrainProfiles || bundledTerrainProfiles()) : null,
 
-      songTerrain: getWorld(this.worldId)?.realBiomes ? songTerrain : null,
+      songTerrain: !this.touringTrio && getWorld(this.worldId)?.realBiomes ? songTerrain : null,
       analyzedThroughMs: partialAnalysis ? analyzedThroughMs : null,
 
       residency,
     });
+    this.biomes.touringTrio = this.touringTrio;
     this.rangeNarrative = compileLandscapeSources({ durationMs: conductor.durationMs,
       timeline: conductor.timeline, casting: this.casting });
     this.visualStyle = 'rendered';
@@ -183,14 +195,22 @@ export class Simulation {
       if (!evt.kick) return;
       this.hype.onKick(evt.vel);
       if (!this.songBeat.freeTime) this.syncMonitor.onKick(evt.tMs, this.songBeat.snapshotAt(evt.tMs).periodMs, this.beatAnchor.anchorMs);
-      this.groundField.kickGlow(this.worldX, evt.tMs, evt.vel);
+      this.groundField.kickGlow(this._performerWorldX(), evt.tMs, evt.vel);
     })];
     this.snowCover = 0;
     // The highlight reel's color-regime schedule (sky, squall, palettes) is
     // read from song evidence at construction, before audio starts. Draws
     // read this immutable schedule rather than warming it on stage.
     highlightCandidatesFor(this);
+    this.trio = this.touringTrio ? new TrioPerformance({ timeline: conductor.timeline,
+      durationMs: conductor.durationMs, bpm, barGrid: conductor.barGrid,
+      beatMetadata: conductor.beatMetadata, energyCurves, paramBus, seed: songSeed,
+      sections: this.biomes.sections, dropCues: (conductorCues?.liveCues || []).filter(c => c.kind === CueKind.DROP),
+      stageW: this.stageW, stageH: this.stageH, groundY: this.stageAnchor.groundY, ground: this.groundField }) : null;
+    this.biomes.skyVoyage = this.trio?.midasus.voyage ?? null;
   }
+
+  _performerWorldX() { return this.trio ? this.trio.midioWorldX : this.worldX; }
 
   _applyCues(nowMs) {
     for (const cue of this.cues.fired) {
@@ -218,7 +238,7 @@ export class Simulation {
           this.camera.shake(3 + 9 * strength);
           break;
         case CueKind.GROUND_PULSE:
-          this.groundField.impulse(this.worldX, strength, nowMs);
+          this.groundField.impulse(this._performerWorldX(), strength, nowMs);
           break;
         default:
           break;
@@ -291,6 +311,7 @@ export class Simulation {
    *  conductor outlives every song, so a replay that skips this leaves the
    *  old sim's listeners firing forever, stacked on top of the new one's. */
   dispose() {
+    this.trio?.dispose();
     for (const unsub of this._unsub) unsub();
     this._unsub.length = 0;
     this.biomes.dispose();
@@ -365,10 +386,23 @@ export class Simulation {
     this.syncMonitor.consumeCorrection();
     if (this.biomes.sectionJustChanged) this.parallelUniverse.shift(`${this.songSeed}:${this.biomes._lastSectionIdx}`);
     this.parallelUniverse.update(dtSec);
+    if (this.trio) {
+      const camera = touringCameraAt(this.heardTimeMs, { width: this.stageW, height: this.stageH,
+        speed: WORLD_SPEED_PX_S * this.paramBus.live.scrollSpeed });
+      this.worldX = camera.worldX;
+      this.stageAnchor.x = camera.originX;
+    }
     this.groundField.update(nowMs, dtSec, this.worldX, this.energyCurves, this.calm.level, this.heardTimeMs);
     this.stageAnchor.groundY = this.groundField.heightAt(this.worldX);
     this.midio.groundY = this.midio.renderY = this.stageAnchor.groundY;
-    this.worldX += WORLD_SPEED_PX_S * this.paramBus.live.scrollSpeed * dtSec;
+    if (this.trio) {
+      const chorus = this.biomes.currentKind === 'chorus';
+      this.trio.update(this.heardTimeMs, { particleMul: this.perf.particleMul, hype: this.hype,
+        chorusText: chorus ? this.biomes.currentSectionText : null,
+        lyricSymbol: chorus ? this.biomes.currentSectionSymbol : null });
+      this.worldX = this.trio.worldX;
+      this.biomes.skyVoyage = this.trio.midasus.voyage;
+    } else this.worldX += WORLD_SPEED_PX_S * this.paramBus.live.scrollSpeed * dtSec;
     this.opening.update(nowMs, dtSec, this.energyCurves);
     Object.assign(this.biomes, {
       openingGain: 1, focusMul: 1, stillnessMul: 1,
@@ -380,10 +414,12 @@ export class Simulation {
 
       fever: this.energyCurves?.globalEnergyNorm(this.heardTimeMs) ?? 0,
       midioX: this.stageAnchor.x, midioY: this.stageAnchor.groundY,
+      spotX: this.trio?.midio.screenX ?? null, spotY: this.trio?.midio.groundY ?? null,
       weatherState: this.weather.state, dustLevel01: this.quake.dustLevel01, smokeLevel01: this.fire.smokeLevel01,
       universeHueDeg: this.parallelUniverse.hueDeg, universeHazeMul: this.parallelUniverse.hazeMul,
       universeWindMul: this.parallelUniverse.windMul, universeTerrainMul: this.parallelUniverse.terrainMul,
-      floatTilt: this.camera.floatTilt, pullback01: (1 - this.camera.zoom) / (1 - ZOOM_MIN),
+      floatTilt: this.touringTrio ? 0 : this.camera.floatTilt,
+      pullback01: this.touringTrio ? 0 : (1 - this.camera.zoom) / (1 - ZOOM_MIN),
     });
     this.snowCover = Math.max(this.weather.groundCover, this.biomes.currentParticleKind?.() === 'snow' ? .8 : 0, this.biomes.floodFooting01());
     this.biomes.snowCover = this.snowCover;
@@ -414,10 +450,10 @@ export class Simulation {
   _snapshot() {
     return {
       worldX: this.worldX,
-      midioY: this.stageAnchor.groundY,
-      scaleX: this.midio.scaleX,
-      scaleY: this.midio.scaleY,
-      leanDeg: this.midio.leanDeg,
+      midioY: this.trio ? this.trio.midio.renderY : this.stageAnchor.groundY,
+      scaleX: this.trio?.midio.scaleX ?? this.midio.scaleX,
+      scaleY: this.trio?.midio.scaleY ?? this.midio.scaleY,
+      leanDeg: this.trio?.midio.leanDeg ?? this.midio.leanDeg,
     };
   }
 
@@ -430,11 +466,12 @@ export class Simulation {
       worldX: lerp(p.worldX, c.worldX),
       originX: this.stageAnchor.x,
       midioX: this.stageAnchor.x,
+      midioDrawX: this.trio?.midio.screenX ?? this.stageAnchor.x,
       midioY: lerp(p.midioY, c.midioY),
       scaleX: lerp(p.scaleX, c.scaleX),
       scaleY: lerp(p.scaleY, c.scaleY),
       leanDeg: lerp(p.leanDeg, c.leanDeg),
-      airborne: false,
+      airborne: this.trio?.jump.airborne ?? false,
     };
   }
 }

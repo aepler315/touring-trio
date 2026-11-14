@@ -112,7 +112,7 @@ test('source framing controls horizontal travel while the broad carrier keeps it
   const { BiomeManager } = await import('../src/world/BiomeManager.js');
   for (const [id, relative] of [['rainier', 2], ['tetons', 2], ['sierra-whitney', 3]]) {
     const profile = (await loadRangeProfiles(id)).L2;
-    const manager = new BiomeManager({ conductor: { timeline: [], barGrid: [], onBar: () => () => {}, on: () => () => {} },
+    const manager = new BiomeManager({ touringTrio: false, conductor: { timeline: [], barGrid: [], onBar: () => () => {}, on: () => () => {} },
       durationMs: 1000, canvasWidth: 1280, canvasHeight: 720, groundY: 625, songSeed: 1, worldId: 'range',
       songTerrain: { horizon: { range: { id }, profile } } });
     const before = horizonCrest(profile, { speedMul: 3 });

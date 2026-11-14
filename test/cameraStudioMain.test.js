@@ -12,6 +12,7 @@ test('full camera terrain can be selected visibly while preserving the song posi
   const end = main.indexOf('\n}\n', start) + 3;
   let restarted, mode;
   const context = vm.createContext({ videoExportSession: { busy: false }, bulkExportArmed: false,
+    touringSceneEnabled: () => false,
     settings: { markApplied() {} }, reelSaver: { busy: false }, snapshotBusy: false, paused: true, running: true,
     localStorage: { setItem() {} }, URL, location: { href: 'http://localhost/' }, history: { replaceState() {} },
     rangePresentation: { setTourMode(value) { mode = value; } }, renderer: {},
@@ -37,6 +38,7 @@ test('full terrain can be selected on the title screen before any song exists', 
   const end = main.indexOf('\n}\n', start) + 3;
   let selected;
   const context = vm.createContext({ videoExportSession: { busy: false }, bulkExportArmed: false,
+    touringSceneEnabled: () => false,
     settings: { markApplied() {} }, reelSaver: { busy: false }, snapshotBusy: false, paused: false, running: false,
     localStorage: { setItem() {} }, URL, location: { href: 'http://localhost/' }, history: { replaceState() {} },
     rangePresentation: { setTourMode(mode) { selected = mode; } }, renderer: null,

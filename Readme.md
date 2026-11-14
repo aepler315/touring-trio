@@ -1,26 +1,38 @@
-# Midio Pixel
+# Touring Trio
 
-A music visualizer with real terrain, pixel landscapes, smooth skies and music-driven camera, weather and lighting. It began as an independent copy of [Midio-5](https://github.com/aepler315/Midio-5); [MIDIO_PIXEL.md](MIDIO_PIXEL.md) records that provenance.
+A music visualizer with three performers touring beside open water. Layered
+procedural ground and ridges, a dancing skyline, a slow spectrum massif, a crystal
+space ridge and a star art canvas share the song's rhythm and heard clock.
+
+This synthesis uses the current [Midio Pixel](https://github.com/aepler315/midio-pixel)
+engine and selected artwork from [Midio-5](https://github.com/aepler315/Midio-5)
+before elevation data entered playback. See the [layer comparison and source
+lineage](docs/touring-trio-lineage.md) for the individual revisions and choices.
+The [validation record](docs/touring-trio-validation.md) describes the rendered
+checkpoints, tests and measurement limits.
 
 This is an experimental project. Renderers, terrain, looks, cameras, worlds, defaults and performance policies can evolve with the current task. [Experimental development](docs/experimental-development.md) and [AGENTS.md](AGENTS.md) describe the workflow; old preservation lists and review holds do not freeze new work.
 
 Current presentation has one look, Cinematic, at five terrain grids from Classic (320×180) to Detailed (640×360, the default), with automatic quality and Fit/Integer preferences. The Pixel and Palette looks, palettes and dither were removed on November 10, 2026. Landscape combines pixel terrain with smooth sky, water and effects. Uniform is the current pixel sampling mode; old Depth selections migrate to it. These are implementation facts, not permanent design restrictions.
 
-Hosting: supermaudio.com is GitHub Pages building `main` directly, so every push to `main` deploys on its own (see [Local validation and publishing](docs/local-validation.md)). The current limits are documented in [the validation matrix](docs/test-matrix.md).
+Touring Trio is a separate repository. It has no inherited custom domain and
+does not configure an automatic production deployment.
 
-Drop a song and watch The Range carry the music. Midio Pixel is a
+Drop a song and watch the trio carry the music. Touring Trio is a
 browser music visualizer with moving landscapes and musical effects. Your
 original recording supplies the sound; its analysed rhythm, pitch, energy,
 and structure drive the scenery. **Play a sample** plays the authored song
 *Proof*, rendered to audio in the browser.
 
-Every song plays in **Landscape**, The Range on real terrain. Once a song is
-analysed it starts straight away, in a version of Landscape tailored to it.
-Landscape uses Uniform pixel scaling.
+Every song starts in the **Touring Trio stage**. Its camera stays at water level
+while depth layers scroll horizontally. No elevation packages or terrain GPU
+scene are prepared for this mode. The original three performers react to the
+recording. Disable **Touring Trio stage** in Settings and reload to compare the
+inherited geographic Landscape; this is an optional engineering comparison.
 
 The root app uses plain JavaScript modules and Web Audio, with Canvas 2D
-composition and **Range v2** WebGL2 scenery. If that scenery cannot load or
-WebGL2 is unavailable, painted Range scenery keeps playback running. There
+composition. The optional geographic mode retains **Range v2** WebGL2 scenery
+and its painted fallback. There
 is no frontend build step for this app.
 
 Engineering entry points: [architecture](docs/architecture.md), [visual contract](docs/visual-contract.md), [performance budget](docs/performance-budget.md), [verification commands and CI](docs/verification.md), and [agent workflow](docs/agent-workflow.md).
@@ -47,8 +59,7 @@ LAN access, or set `PORT` to change the port.
    your browser can decode.
 2. Wait while the recording is pulled apart: frequency bands, onsets,
    tempo, pitch, and section structure become one song profile.
-3. When the song is ready it starts in Landscape, after a brief wait for the
-   song's own terrain (the bundled Tetons stand in if it is slow).
+3. When the song is ready the touring landscape and performers start together.
 4. Watch. Playback is automatic with no score or failure condition.
    Optional taps help calibrate the groove.
 

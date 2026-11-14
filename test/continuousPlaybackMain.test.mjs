@@ -15,7 +15,8 @@ function productionSource(name) {
   return main.slice(start, end);
 }
 function production(name, bindings) {
-  const context = vm.createContext({ videoExportSession: { busy: false, cancel() {} }, syncCameraStudio() {}, ...bindings });
+  const context = vm.createContext({ videoExportSession: { busy: false, cancel() {} }, syncCameraStudio() {},
+    prepareTouringTerrain: load => load(), ...bindings });
   vm.runInContext(productionSource(name), context);
   return context;
 }

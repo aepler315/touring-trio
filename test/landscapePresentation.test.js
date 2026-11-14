@@ -10,7 +10,7 @@ const timeline = [0, 1000, 30000, 59900].map(tMs => makeNoteEvent({ tMs, durMs: 
 function scene(worldId = 'alpine', silent = false) {
   const conductor = new Conductor();
   conductor.load({ timeline: silent ? [] : timeline, durationMs: 60000, bpm: 120, barGrid: [] });
-  const sim = new Simulation(conductor, new ParamBus(), { worldId, songSeed: 3 });
+  const sim = new Simulation(conductor, new ParamBus(), { worldId, songSeed: 3, touringScene: false });
   // Offscreen raster allocation needs a browser; world logic remains real.
   sim.biomes.pumpStripPrewarm = () => {};
   return sim;

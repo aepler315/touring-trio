@@ -1,11 +1,12 @@
 {
-  "name": "midio-pixel",
+  "name": "touring-trio",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Music-reactive pixel landscapes with smooth skies and automatic performance.",
+  "description": "Three musical performers touring layered procedural landscapes beside open water.",
   "scripts": {
     "start": "node tools/serve.js",
+    "review:touring": "node tools/touring-trio-review.mjs",
     "dev": "node tools/serve.js 8080",
     "archive": "node tools/archive-serve.mjs --open",
     "lint": "eslint src tools test ridgeview",

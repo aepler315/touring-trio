@@ -36,7 +36,7 @@ test('nonzero detected downbeat retains a canonical home prefix in the actual co
   const durationMs = 420000;
   const conductor = new Conductor();
   conductor.load({ durationMs, timeline: [], barGrid: Array.from({ length: 210 }, (_, i) => ({ ms: 200 + i * 2000, numerator: 4 })) });
-  const manager = new BiomeManager({ conductor, durationMs, canvasWidth: 1280, canvasHeight: 720,
+  const manager = new BiomeManager({ touringTrio: false, conductor, durationMs, canvasWidth: 1280, canvasHeight: 720,
     groundY: 625, songSeed: 3, worldId: 'range', songTerrain: { biomes, byBiome: new Map() },
     energyCurves: { sampleAll: t => Array(7).fill(t < 60000 ? .1 : .9) },
     structure: { boundariesMs: [200, 120200, 260200], labels: ['home', 'contrast', 'final'], confidence: .95,

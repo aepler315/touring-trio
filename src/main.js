@@ -25,6 +25,7 @@ import { VisionLoop } from './vision/VisionLoop.js';
 import { DebugOverlay } from './ui/DebugOverlay.js';
 import { FileChooserSupport } from './ui/FileChooserProbe.js';
 import { prepareSongTerrain } from './world/terrain/RangeLibrary.js';
+import { touringSceneEnabled, touringRangeMode, prepareTouringTerrain } from './world/TouringScene.js';
 import { dualSummitsSelection } from './world/alpine/DualSummitsMusic.js';
 import {
   openAudioUrl, UrlAudioError, fetchAudioAsFile, classifyUrl,
@@ -57,7 +58,6 @@ import { REEL_TARGET_SIZE, sizeLabel, reelFileName, planReelRenders, stepTargets
 import { residencyBudgetFor } from './render/GraphicsResidency.js';
 import { shouldSuggestLandscape } from './render/StagePresets.js';
 import { createPresentingRenderer } from './render/PresentingRenderer.js';
-import { VoxelRange, voxelRangeRequested } from './render/VoxelRange.js';
 import { directTerrainExperiment } from './render/DirectTerrainExperiment.js';
 import { createRenderReadyPlayback, waitForScenicReady } from './render/RenderReadyPlayback.js';
 import { stageOutputSize } from './render/RenderOutputSize.js';
@@ -490,13 +490,13 @@ fpsHudEl?.classList.toggle('hidden', !fpsHudVisible);
 // Read again whenever startTimeline creates the renderer.
 let rendererMode = resolveRendererMode();
 paramBus.rendererMode = rendererMode;
-// Range v2 (real-terrain scenic views) is the default; ?rangeRenderer=legacy
-// opts out, and any v2 failure falls back to legacy per frame on its own.
+// Touring Trio uses the procedural painter without creating a terrain GPU
+// scene. Disable the touring stage to compare the inherited geographic mode.
 // ?rangeView=<id> forces one catalog view for diagnostics. One presentation (and one GPU context) per page.
-const rangeMode = resolveRangeMode();
+const rangeMode = touringRangeMode(resolveRangeMode());
 // The voxel pilot is constructed with the page (settings lifecycle: reload).
-const voxelRangePilot = voxelRangeRequested()
-  ? new VoxelRange({ ownerDocument: document, residency: sharedResidency() }) : null;
+const voxelRangePilot = !touringSceneEnabled() && settings.get('voxelRange')
+  ? new (await import('./render/VoxelRange.js')).VoxelRange({ ownerDocument: document, residency: sharedResidency() }) : null;
 const voxelRangeCaption = voxelRangePilot ? sceneCaptionFor(voxelRangePilot.view) : null;
 let rangePresentation = rangeMode.mode === 'v2'
   ? new RangePresentation({ mode: 'v2', tour: rangeMode.tour, upgradeIntended: rangeMode.upgradeIntended, shots: rangeMode.shots, shotCandidates: rangeMode.shotCandidates, forcedViewId: rangeMode.forcedViewId, diag: rangeMode.diag, residency: sharedResidency(), budget: residencyBudgetFor().name })
@@ -605,6 +605,7 @@ function syncRangeTourControl() {
  *  running song is rebuilt in place at its heard position; the audio,
  *  seed and pause state carry over. The store has saved the choice. */
 function applyTourMode(choice) {
+  if (touringSceneEnabled()) { syncRangeTourControl(); return; }
   rangePresentation ||= new RangePresentation({ mode: 'v2', upgradeIntended: rangeMode.upgradeIntended, residency: sharedResidency(), budget: residencyBudgetFor().name });
   if (renderer) renderer.rangePresentation = rangePresentation;
   applyTerrainTourPolicy(lastTimelineData?.terrain, choice, lastTimelineData?.worldId ? getWorld(lastTimelineData.worldId)?.kind : null);
@@ -722,7 +723,7 @@ function effectivePresentation() {
  *  presentation (and its GPU context). Created on demand when Range v2 is
  *  the resolved mode; the painted fallback needs none. */
 function ensureLandscapePresentation() {
-  const mode = resolveRangeMode();
+  const mode = touringRangeMode(resolveRangeMode());
   if (mode.mode === 'v2' && !rangePresentation) {
     rangePresentation = new RangePresentation({ mode: 'v2', tour: mode.tour, upgradeIntended: mode.upgradeIntended, shots: mode.shots, shotCandidates: mode.shotCandidates, forcedViewId: mode.forcedViewId, diag: mode.diag,
       residency: sharedResidency(), budget: residencyBudgetFor().name });
@@ -1534,8 +1535,8 @@ function offerWorldsThenStart(data, extra = {}) {
     const signature = dualSummitsSelection({ durationMs: data.durationMs, sourceSha256: data.sourceSha256 });
     // A composed range gets a bounded wait (SONG_RANGE_WAIT_MS) so the home
     // terrain is always ready by BIOME_WAIT_MS; exports wait for all of it.
-    pendingForRange.terrainReady = prepareSongTerrain(profile, seed, undefined,
-      { ...(exporting ? { songRangeWaitMs: Infinity } : {}), signature }).then((terrain) => {
+    pendingForRange.terrainReady = prepareTouringTerrain(() => prepareSongTerrain(profile, seed, undefined,
+      { ...(exporting ? { songRangeWaitMs: Infinity } : {}), signature })).then((terrain) => {
       if (terrain?.signaturePerformance) terrain.signaturePerformance = {
         ...terrain.signaturePerformance, sourceSha256: data.sourceSha256 || null,
       };
@@ -1775,6 +1776,7 @@ function applyRangeCaptions(timelineData, exportMode) {
     artist: timelineData.sourceTrack?.artist || timelineData.lyricIdentity?.artist,
     fileName: timelineData.sourceFileName || lastSongName,
   });
+  if (sim.touringTrio) { syncCaptionDetails(); return; }
   const shown = [];
   const sections = sim.biomes?.sections || [];
   if (kind === 'alpine' && terrain?.byBiome && sim.biomes?.world?.realBiomes && sections.length) {

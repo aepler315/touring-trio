@@ -1,5 +1,9 @@
 # Midio Pixel
 
+This file records the parent project's history. Touring Trio's current behavior,
+restored performers and selected procedural artwork are documented in
+[the synthesis lineage](docs/touring-trio-lineage.md) and [validation](docs/touring-trio-validation.md).
+
 An experimental music visualizer developed independently from Midio-5. Current
 development follows [AGENTS.md](AGENTS.md) and
 [experimental development](docs/experimental-development.md). The bootstrap

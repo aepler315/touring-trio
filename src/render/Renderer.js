@@ -1,5 +1,6 @@
 import { CanvasBuffers } from './CanvasResidency.js';
 import { drawPixelGlow, pixelHeatOffset } from './PixelEffects.js';
+import { TrioCastRenderer } from './TrioCastRenderer.js';
 // Canvas 2D compositor. Draws sky -> parallax biome layers -> ground ->
 // world FX -> foreground veil -> post effects -> HUD. Layers are added
 // incrementally as later stages land; each stage guards on the subsystem's
@@ -142,6 +143,7 @@ export function presentationCamera(camera, presentation, biomes) {
  * drawing transform: physics, pool geometry and reflection contacts keep
  * their original coordinates and therefore move together. */
 export function groundPresentationOffsetY(presentation, biomes, height, supportY) {
+  if (biomes?.touringTrio && Number.isFinite(supportY)) return height * .915 - supportY + SHAKE_MARGIN_PX;
   const weight = glacialViewWeight(presentation, biomes);
   if (!weight || !Number.isFinite(supportY)) return 0;
   return weight * Math.max(0, Math.min(height * 0.22, height * 0.915 - supportY + SHAKE_MARGIN_PX));
@@ -156,12 +158,12 @@ export function fitStageOutput(width, height, outputWidth, outputHeight, cover =
     width: fittedWidth, height: fittedHeight };
 }
 
-export function applyFixedGroundTransform(ctx, { sx, sy, width, height, camera, offsetY = 0, outputX = 0, outputY = 0 }) {
+export function applyFixedGroundTransform(ctx, { sx, sy, width, height, camera, offsetX = 0, offsetY = 0, outputX = 0, outputY = 0 }) {
   const cx = width / 2 + SHAKE_MARGIN_PX, cy = height / 2 + SHAKE_MARGIN_PX;
   ctx.setTransform(sx, 0, 0, sy, outputX, outputY);
   ctx.translate(cx, cy);
   ctx.rotate(camera.roll || 0);
-  ctx.translate(-cx + camera.shakeX - SHAKE_MARGIN_PX,
+  ctx.translate(-cx + camera.shakeX - SHAKE_MARGIN_PX + offsetX,
     -cy + camera.shakeY - SHAKE_MARGIN_PX + offsetY);
 }
 
@@ -186,6 +188,7 @@ export class Renderer {
     // Completed stage draws. Evidence tools compare it across one capture
     // to prove a fixture frame was painted exactly once at its time.
     this.drawCount = 0;
+    this.trioCast = new TrioCastRenderer();
   }
 
   dispose() { this.discardFrameCaptures(); this._postBuffers.dispose(); this._groundResponse.dispose(); }
@@ -232,7 +235,7 @@ export class Renderer {
     // edge for every non-tiled full-bleed layer (sky gradient, vignette),
     // which is a worse artifact than an off-center reveal.
     // stageZoomFor restores the universe pull-back on Range views (see there).
-    const zoom = (sim.camera && stageZoomFor(sim.camera, this.rangePresentation)) || 1;
+    const zoom = sim.touringTrio ? 1 : (sim.camera && stageZoomFor(sim.camera, this.rangePresentation)) || 1;
     const baseStageW = zoom < 1 ? nominalW / zoom : nominalW;
     const baseStageH = zoom < 1 ? nominalH / zoom : nominalH;
     // Shake overscan: camera.shakeX/Y (impact shake, calm drift, beat sway)
@@ -269,7 +272,8 @@ export class Renderer {
     // removed, so the early-return now just blanks the screen. Removed.
 
     const pose = sim.lerpState(alpha);
-    const camera = presentationCamera(sim.camera, this.rangePresentation, sim.biomes);
+    const camera = sim.touringTrio ? { ...sim.camera, zoom: 1, roll: 0, shakeX: 0, shakeY: 0 }
+      : presentationCamera(sim.camera, this.rangePresentation, sim.biomes);
     const biomeManager = sim.biomes || null;
     const narrative = sim.rangeNarrativeAt?.() || null;
     this.rangeListeningActive = !!narrative;
@@ -343,6 +347,7 @@ export class Renderer {
       stage: groundStage,
       apply: () => {
         applyFixedGroundTransform(ctx, { sx: sxFixed, sy: syFixed, width: nominalW, height: nominalH, camera, offsetY: groundOffsetY,
+          offsetX: sim.touringTrio ? SHAKE_MARGIN_PX : 0,
           outputX: outputFit.x, outputY: outputFit.y });
       },
     };
@@ -391,6 +396,7 @@ export class Renderer {
         hits: recentConductorHits(sim.conductor?.timeline, sim.heardTimeMs ?? sim.timeMs),
         quality: perf?.level ?? 0 });
     }
+    if (sim.trio) this.trioCast.draw(ctx, sim, particleMul);
     // drawForeground (the L7 veil + near-field occluders, NearField.js)
     // before fracture: the cracks are the screen's own glass fracturing,
     // so they belong on top of every world layer, near-field props included

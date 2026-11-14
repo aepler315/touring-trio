@@ -55,6 +55,7 @@ function anyCtx() {
 
 function manager() {
   const m = new BiomeManager({
+    touringTrio: false,
     conductor: { barGrid: [], onBar: () => () => {}, on: () => () => {} },
     durationMs: 60000, canvasWidth: 1280, canvasHeight: 720, groundY: 625, songSeed: 3, worldId: 'range',
   });

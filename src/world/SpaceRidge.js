@@ -274,6 +274,127 @@ export class SpaceRidge {
   /** The space the live aurora occupies, for secondary sky paint: from just
    *  under its hem up through the height its curtain usually reaches. The
    *  sky below the hem stays ordinary sky. */
+  /** Pre-elevation orbital art, sampled from the current deterministic music history. */
+  _crystallineSamples(canvas) {
+    const tSec = this._tSec;
+    const history = this.history?.sample(tSec * 1000);
+    const y0 = canvas.height * 0.19 + tidalOffset(tSec, canvas.height);
+    const maxH = canvas.height * 0.03;
+    const cx = canvas.width / 2;
+    const pts = this.nodes.map((n, i) => {
+      const level = history?.spaceLevels?.[n.band] ?? n.level;
+      const z = history?.spaceDepths?.[n.band] ?? n.z;
+      const depthMul = clamp(1 + DEPTH_GAIN * z + DEPTH_GLOBAL_GAIN * this._zGlobal, DEPTH_MUL_MIN, DEPTH_MUL_MAX);
+      return { x: cx + (n.xFrac * canvas.width - cx) * depthMul,
+        y: y0 - level * maxH + 3.5 * Math.sin(tSec * 0.45 + n.phase) * (0.5 + 0.5 * level),
+        i, level, depthMul };
+    });
+    return { pts, y0, maxH };
+  }
+
+  drawCrystalline(ctx, canvas, color, tSec) {
+    const { pts, y0, maxH } = this._crystallineSamples(canvas);
+
+    const flashSet = this._flashLevels(tSec);
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    // One soft depth ghost only (two tall ghosts read as extra sky-high bands).
+    const depthLayers = [
+      { yScale: 1.2, yOff: -maxH * 0.06, alpha: 0.035, lw: 8 },
+    ];
+    for (const layer of depthLayers) {
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = layer.alpha;
+      ctx.lineWidth = layer.lw;
+      ctx.beginPath();
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        const ly = y0 + (p.y - y0) * layer.yScale + layer.yOff;
+        if (i === 0) ctx.moveTo(p.x, ly); else ctx.lineTo(p.x, ly);
+      }
+      ctx.stroke();
+    }
+
+    // Vast mirrored ghost above — inverted cosmos echo, not a hairline.
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = 0.035;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    pts.forEach((p, i) => {
+      const gy = (y0 - maxH * 0.85) - (p.y - y0) * 0.55;
+      if (i === 0) ctx.moveTo(p.x, gy); else ctx.lineTo(p.x, gy);
+    });
+    ctx.stroke();
+
+    // Main ridge: thick soft underglow + thinner bright core (distant power),
+    // scaled by each segment's average depth -- nodes pushing out read
+    // larger and brighter, receding ones thinner and dimmer.
+    //
+    // Weighted toward the wide, soft pass and away from the thin, sharp one
+    // (was [11,0.055]/[4.5,0.11]/[1.6,0.28] -- roughly even thirds by total
+    // brightness). A crisp bright core is a NEAR-light cue; this structure's
+    // whole premise is the opposite ("too large and far to be nearby"), and
+    // now that it draws behind the sun/moon rather than blooming over them
+    // (see BiomeManager.draw), it needs to read as diffuse light on its own
+    // rather than relying on occlusion alone to sell the distance.
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const flash = Math.max(flashSet.get(a.i) || 0, flashSet.get(b.i) || 0);
+      const dm = (a.depthMul + b.depthMul) / 2;
+      for (const [lw, base] of [[14, 0.065], [6, 0.09], [2.2, 0.14]]) {
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = (base + 0.35 * flash) * dm;
+        ctx.lineWidth = lw * dm;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+    }
+
+    // Node cores — larger, softer (star-stations on a structure too big),
+    // sized/lit by their own depth. Same diffusion logic as the ridge
+    // strokes above: a bigger, dimmer point reads as a distant glow: a
+    // small, near-full-alpha one reads as a nearby light bulb.
+    for (const p of pts) {
+      const n = this.nodes[p.i];
+      const dm = p.depthMul;
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 0.09 * dm;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, (9 + 5 * n.level) * dm, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = (0.28 + 0.3 * n.level) * dm;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 3.2 * dm, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Tumbling polyhedron — same deep-sky band as the ridge, not the top
+    // bezel. No world scroll (matches the ridge); rides the same tidal drift.
+    const cx = canvas.width * 0.16;
+    const cy = canvas.height * (0.19 - 0.04) + this._tidalPx * 0.5;
+    const icoScale = Math.max(36, canvas.height * 0.055) * (1 + 0.15 * this._zGlobal);
+    const wf = projectWireframe(ICO_VERTS, ICO_EDGES, this._rotX, this._rotY, icoScale);
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = 0.055;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (const [i, j] of wf.edges) {
+      const a = wf.points[i], b = wf.points[j];
+      ctx.moveTo(cx + a.x, cy + a.y);
+      ctx.lineTo(cx + b.x, cy + b.y);
+    }
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+
   corridorAt(canvas, x) {
     return this.corridor(canvas)(x);
   }

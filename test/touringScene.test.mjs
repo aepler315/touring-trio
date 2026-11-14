@@ -1,0 +1,69 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { resolveSettings, settingDefinition, disabledReason } from '../src/config/settingsRegistry.js';
+import { configureSettings } from '../src/config/appSettings.js';
+import { touringSceneEnabled, touringCameraAt, touringRangeMode, prepareTouringTerrain } from '../src/world/TouringScene.js';
+
+test('Touring Trio is the default with a visible reload setting', () => {
+  const def = settingDefinition('touringScene');
+  assert.equal(resolveSettings().entries.touringScene.value, true);
+  assert.equal(def.lifecycle, 'reload');
+  assert.notEqual(def.ui, false);
+  assert.equal(touringSceneEnabled(), true);
+});
+
+test('procedural mode skips every geographic allocation and request', async () => {
+  let calls = 0;
+  const loader = async () => { calls++; return { geographic: true }; };
+  assert.equal(await prepareTouringTerrain(loader, true), null);
+  assert.equal(calls, 0);
+  assert.deepEqual(await prepareTouringTerrain(loader, false), { geographic: true });
+  assert.equal(calls, 1);
+  const requested = { mode: 'v2', tour: 'tetons', shots: true, forcedViewId: 'teton-range-tour' };
+  assert.deepEqual(touringRangeMode(requested, true), { ...requested, mode: 'legacy', tour: null, shots: false, forcedViewId: null });
+  assert.equal(touringRangeMode(requested, false), requested);
+});
+
+test('water-level camera is fixed while horizontal travel follows heard time', () => {
+  const a = touringCameraAt(0), b = touringCameraAt(64000);
+  assert.equal(a.worldX, 0);
+  assert.equal(b.worldX, 14080);
+  assert.equal(a.waterlineY, b.waterlineY);
+  assert.equal(a.eyeHeight, 0);
+  assert.equal(a.groundY, 720 * .915);
+  for (const key of ['shakeX', 'shakeY', 'roll']) assert.equal(b[key], 0);
+  assert.equal(b.zoom, 1);
+  assert.deepEqual(touringCameraAt(64000), b, 'seeking directly reconstructs the same pose');
+  touringCameraAt(180000);
+  assert.deepEqual(touringCameraAt(64000), b, 'frame order cannot change the waterline');
+  assert.equal(touringCameraAt(-100).worldX, 0);
+  assert.equal(touringCameraAt(NaN).worldX, 0);
+});
+
+test('waterline and stage support scale together for export and resizing', () => {
+  const small = touringCameraAt(8000, { width: 640, height: 360 });
+  const large = touringCameraAt(8000, { width: 1280, height: 720 });
+  assert.equal(large.waterlineY, small.waterlineY * 2);
+  assert.equal(large.groundY, small.groundY * 2);
+  assert.equal(large.originX, small.originX * 2);
+  assert.equal(large.worldX, small.worldX);
+});
+
+test('pending reload changes cannot switch half the running scene', () => {
+  const settings = configureSettings({ search: '?touringScene=1' });
+  settings.set('touringScene', false, { persist: false });
+  assert.equal(touringSceneEnabled(), true, 'the running page keeps its initial scene');
+  configureSettings({ search: '?touringScene=0' });
+  assert.equal(touringSceneEnabled(), false, 'the next page applies the new scene');
+  configureSettings();
+});
+
+test('camera and terrain controls explain when the touring stage owns the picture', () => {
+  const { entries } = resolveSettings();
+  const values = Object.fromEntries(Object.entries(entries).map(([key, entry]) => [key, entry.value]));
+  for (const id of ['rangeTour', 'rangeRenderer', 'buildPixelDetail']) {
+    assert.match(disabledReason(settingDefinition(id), values) || '', /Touring Trio/);
+    assert.equal(disabledReason(settingDefinition(id), { ...values, touringScene: false }), null);
+  }
+  assert.equal(disabledReason(settingDefinition('pixelGrid'), values), null);
+});

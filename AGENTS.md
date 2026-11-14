@@ -1,4 +1,12 @@
-# Midio Pixel engineering
+# Touring Trio engineering
+
+Touring Trio is a synthesis of historical procedural Midio-5 artwork and the
+current Midio Pixel engine. Start with [the source comparison](docs/touring-trio-lineage.md).
+The default `touringScene` has the original three performers, painted procedural
+terrain and a fixed water-level side-scrolling camera. It must not prepare DEM
+profiles or a terrain GPU scene. The geographic mode remains optional when the
+touring stage is disabled. Historical statements below about retired performers
+or geography describe the inherited Midio Pixel mode, not Touring Trio's scope.
 
 Music constructs cinematic pixel landscapes from geographic terrain. Current
 source and the current task govern implementation; [experimental development](docs/experimental-development.md)

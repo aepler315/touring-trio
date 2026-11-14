@@ -269,6 +269,8 @@ export const MP4_EXPORT_RESOLUTIONS = Object.freeze([
 
 const TERRAIN_DEBUG_OPTIONS = ['masks', 'slope', 'albedo', 'fill', 'key', 'roughness', 'specular', 'sun'];
 const V2_ONLY = { id: 'rangeRenderer', is: 'v2', reason: 'Needs the 3D landscape renderer (Diagnostics → Engineering controls → Landscape renderer).' };
+const GEOGRAPHIC_ONLY = { id: 'touringScene', is: false,
+  reason: 'The Touring Trio stage has a fixed water-level camera. Disable Touring Trio stage and reload to use geographic terrain and camera controls.' };
 
 /**
  * Field reference (docs/settings.md has the full contract):
@@ -289,6 +291,12 @@ const V2_ONLY = { id: 'rangeRenderer', is: 'v2', reason: 'Needs the 3D landscape
  *   parseUrl    historical URL rules, stated for people in `urlNote`
  */
 export const SETTINGS = Object.freeze([
+  {
+    id: 'touringScene', url: 'touringScene', section: 'landscape', group: 'Touring Trio', tier: 'basic', maturity: 'experimental',
+    label: 'Touring Trio stage', type: 'boolean', default: true,
+    description: 'Three performers travel beside open water, with layered painted ridges and a musical star canvas. Reload after changing this; switch off to compare the geographic landscape.',
+    persist: 'saved', storage: unified('touringScene'), lifecycle: 'reload',
+  },
   // ---- Appearance
   {
     id: 'pixelGrid', url: 'pixelGrid', section: 'appearance', group: 'Resolution', tier: 'basic', maturity: 'stable',
@@ -732,7 +740,9 @@ export const SETTINGS = Object.freeze([
     description: 'Exact export height in pixels (even). Passed through unvalidated, like exportW.',
     parseUrl: raw => ok(Number(raw)), persist: 'none', lifecycle: 'next-song', ui: false, share: false,
   },
-].map(def => Object.freeze({ url: def.id, ui: true, share: true, requires: [], ...def })));
+].map(def => Object.freeze({ url: def.id, ui: true, share: true, ...def,
+  requires: [...(def.requires || []), ...(def.section === 'camera' || def.requires?.includes(V2_ONLY)
+    || ['rangeRenderer', 'buildPixelDetail', 'voxelRange', 'songRangeLayout'].includes(def.id) ? [GEOGRAPHIC_ONLY] : [])] })));
 
 /** Parameters the page no longer reads. A URL that still carries one is
  *  accepted and reported as ignored, never an error. */

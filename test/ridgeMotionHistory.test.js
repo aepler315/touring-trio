@@ -203,7 +203,7 @@ test('actual simulation poses reconstruct asymmetric ridge bands after cold and 
   const session = api.createRidgeMusicSampler({ primary: make({ energyCurves: source, durationMs: 12000 }) });
   const makeSim = () => {
     const c = new Conductor(); c.load({ timeline: [], durationMs: 12000, bpm: 120, barGrid: [] });
-    const sim = new Simulation(c, new ParamBus(), { energyCurves: source, songSeed: 45, ridgeMusicSession: session });
+    const sim = new Simulation(c, new ParamBus(), { energyCurves: source, songSeed: 45, ridgeMusicSession: session, touringScene: false });
     sim.biomes.pumpStripPrewarm = () => {}; return sim;
   };
   const played = makeSim(), seeked = makeSim();

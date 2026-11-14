@@ -125,3 +125,16 @@ export function fillCastLights(out, light, glowLights) {
   if (glowLights) for (let i = 0; i < glowLights.length; i++) if (glowLights[i]) out.push(glowLights[i]);
   return out;
 }
+
+const CHARACTER_LIGHT_RADIUS_PX = 100;
+
+/** A character's own glow as a light on whoever else is nearby -- e.g.
+ *  Midasus's core lighting up Midio when she's drawing close beside him,
+ *  not just glowing at him. `hueDeg` (not colorHex) since characters
+ *  already work in hue-degrees internally; MeshDrawer reads either.
+ *  Returns null below a negligible intensity so callers can push the
+ *  result straight into a lights array with a plain truthy filter. */
+export function characterGlowLight(x, y, hueDeg, intensity, radius = CHARACTER_LIGHT_RADIUS_PX) {
+  if (!(intensity > 0.02)) return null;
+  return { x, y, hueDeg, intensity, radius };
+}
