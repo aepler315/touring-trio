@@ -1,0 +1,120 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createPresentingRenderer } from '../src/render/PresentingRenderer.js';
+
+const baseFill = '#31475b';
+function ridgeFrame(timeMs = 4567, fill = baseFill) {
+  const shoreline = [{ x: 0, y: 500 }, { x: 1408, y: 500 }];
+  return Object.freeze({ viewport: { width: 1408, height: 848 }, stage: { width: 1280, height: 720 },
+    pts: [{ x: 0, y: 400, shoreY: 500 }, { x: 704, y: 380, shoreY: 500 }, { x: 1408, y: 410, shoreY: 500 }],
+    land: [{ x: 0, y: 250 }, { x: 1408, y: 250 }], shoreline,
+    window: [{ x: 0, y: 370, shoreY: 500 }, { x: 1408, y: 370, shoreY: 500 }],
+    nativeCellY: 4, baseFill: fill, colors: { baseColor: '#405766', airColor: '#718c9c' }, timeMs });
+}
+
+function fixture({ touring = true, sky = true, frame = ridgeFrame(), cached = false } = {}) {
+  const events = [];
+  function surface(width = 1280, height = 720, label = 'surface') {
+    const canvas = { width, height, label };
+    const ctx = new Proxy({ canvas, createLinearGradient: () => ({ addColorStop() {} }),
+      fill() { events.push({ op: 'fill', label, color: this.fillStyle }); },
+      fillRect() { events.push({ op: 'fill', label, color: this.fillStyle }); },
+      drawImage(source) { events.push({ op: source === canvas ? 'reflection' : 'image', label, source: source.label }); },
+    }, { get: (o, k) => k in o ? o[k] : () => {} });
+    canvas.getContext = kind => kind === '2d' ? ctx : null;
+    canvas.ownerDocument = { createElement: () => surface(0, 0, 'native-or-layer') };
+    return canvas;
+  }
+  const manager = { rangeSkyLayer: null };
+  if (sky) manager.drawHighResolutionSky = ctx => { events.push({ op: 'sky', label: ctx.canvas.label }); return true; };
+  const sim = { touringTrio: touring, trio: { groundAt: () => 600 }, biomes: manager,
+    stageW: 1280, stageH: 720, stageAnchor: { groundY: 610 },
+    heardTimeMs: 4567, perf: { level: 0 }, lerpState: () => ({ worldX: 100 }) };
+  const scene = { trioCast: { draw(ctx) { events.push({ op: 'cast', label: ctx.canvas.label }); } },
+    draw() {
+      events.push({ op: 'inner', enabled: manager.highResolutionTouringRidge });
+      manager.rangeSkyLayer = { width: 1408, height: 848, scenicTransform: [.25, 0, 0, .25, -16, -16] };
+      if (cached && manager.outputSkyLayer) {
+        manager.outputSkyLayer.stageImage({ width: 1408, height: 848 });
+        assert.equal(events.some(e => e.color === baseFill), false, 'early sky cache must not draw the ridge');
+      }
+      manager.touringRidgeFrame = frame;
+    }, dispose() {} };
+  const output = surface(1280, 720, 'output');
+  const renderer = createPresentingRenderer({ canvas: output, mode: 'canvas',
+    presentation: { pixelated: true, grid: { width: 320, height: 180 }, scaling: 'fit' },
+    rendererFactory: () => scene });
+  return { renderer, sim, manager, events, surface };
+}
+
+for (const cached of [false, true]) test(`full-resolution ridge draws after ${cached ? 'cached' : 'direct'} sky, before native near features and scenery reflection`, () => {
+  const { renderer, sim, manager, events } = fixture({ cached });
+  try {
+    assert.equal(renderer.draw(sim, .5).presented, true);
+    assert.equal(events.find(e => e.op === 'inner').enabled, true, 'capability is set before native scenery draws its cut');
+    assert.equal(manager.touringDancingDraw?.resolution, 'output');
+    assert.equal(manager.touringDancingDraw?.timeMs, 4567);
+    assert.equal(manager.touringDancingDraw?.outputWidth, 1280);
+    const sky = events.findIndex(e => e.op === 'sky');
+    const ridge = events.findIndex(e => e.label === 'output' && e.color === baseFill);
+    const native = events.findIndex((e, i) => i > ridge && e.op === 'image' && e.source === 'native-or-layer');
+    const reflection = events.findIndex(e => e.op === 'reflection');
+    const cast = events.findIndex(e => e.op === 'cast');
+    assert.ok(sky >= 0 && ridge > sky && native > ridge && reflection > native && cast > reflection,
+      JSON.stringify({ sky, ridge, native, reflection, cast }));
+  } finally { renderer.dispose(); }
+});
+
+test('resized capture redraws the retained ridge frame at destination resolution', () => {
+  const { renderer, sim, manager, events, surface } = fixture();
+  try {
+    assert.equal(renderer.draw(sim, .5).presented, true);
+    const capture = renderer.getCaptureSource();
+    const target = surface(1920, 1080, 'capture');
+    manager.touringRidgeFrame = ridgeFrame(99999, '#ff0000');
+    sim.heardTimeMs = 99999;
+    events.length = 0;
+    assert.equal(capture.drawCaptureFrame(target.getContext('2d'), 1920, 1080), true);
+    assert.equal(manager.touringDancingDraw?.timeMs, 4567, 'capture cannot adopt a later simulation frame');
+    assert.equal(manager.touringDancingDraw?.outputWidth, 1920);
+    assert.equal(manager.touringDancingDraw?.outputHeight, 1080);
+    assert.ok(events.some(e => e.label === 'capture' && e.color === baseFill));
+    assert.equal(events.some(e => e.label === 'capture' && e.color === '#ff0000'), false);
+  } finally { renderer.dispose(); }
+});
+
+test('native fallback and non-Touring presentation never request a deferred cut or draw a stale ridge frame', () => {
+  for (const options of [{ touring: false }, { sky: false }]) {
+    const { renderer, sim, manager, events } = fixture(options);
+    manager.highResolutionTouringRidge = true;
+    try {
+      assert.equal(renderer.draw(sim, .5).presented, true);
+      assert.equal(events.find(e => e.op === 'inner').enabled, false);
+      assert.equal(events.some(e => e.color === baseFill), false);
+      assert.equal(manager.touringDancingDraw, undefined);
+    } finally { renderer.dispose(); }
+  }
+});
+
+test('a missing current ridge frame keeps the ordinary sky composite intact', () => {
+  const { renderer, sim, manager, events } = fixture({ frame: null });
+  try {
+    assert.equal(renderer.draw(sim, .5).presented, true);
+    assert.equal(events.filter(e => e.op === 'sky').length, 1);
+    assert.equal(events.some(e => e.color === baseFill), false);
+    assert.equal(manager.touringDancingDraw, undefined);
+  } finally { renderer.dispose(); }
+});
+
+test('the direct terrain comparison resets a prior hybrid ridge capability', () => {
+  const { renderer, sim, manager, events } = fixture();
+  manager.world = { kind: 'alpine' };
+  manager.highResolutionTouringRidge = true;
+  renderer.rangePresentation = { enabled: true };
+  renderer._requestedPresentation = { ...renderer._requestedPresentation, directTerrain: true };
+  try {
+    assert.equal(renderer.draw(sim, .5).presented, true);
+    assert.equal(events.find(e => e.op === 'inner').enabled, false);
+    assert.equal(events.some(e => e.color === baseFill), false);
+  } finally { renderer.dispose(); }
+});

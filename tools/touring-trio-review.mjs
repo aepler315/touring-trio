@@ -1,7 +1,7 @@
 // Real audio, fixed export clock, muted isolated browser. This records picture,
 // operation and ownership evidence; export wall time is never delivered FPS.
 // node tools/touring-trio-review.mjs --out .smoke/review [--audio song.wav]
-//   [--before ../touring-trio-sources/midio-pixel] [--browser chrome.exe]
+//   [--before CHECKOUT --before-touring] [--browser chrome.exe]
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -18,16 +18,18 @@ const DEFAULT_AUDIO = 'C:/Users/aeple/midio-dual-summits/.smoke/dual-summits-aft
 export function parseReviewArgs(argv) {
   if (argv.length === 1 && ['--help', '-h'].includes(argv[0])) return { help: true };
   const args = { source: root, audio: DEFAULT_AUDIO, times: [...REVIEW_TIMES_MS], width: 1280, height: 720,
-    grid: 'classicPlus', seed: 315, quality: 0, hardware: false };
+    grid: 'classicPlus', seed: 315, quality: 0, hardware: false, beforeTouring: false };
   const keys = new Set(['out', 'source', 'before', 'audio', 'times', 'width', 'height', 'grid', 'seed', 'quality', 'browser']);
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--hardware-gpu') { args.hardware = true; continue; }
+    if (argv[i] === '--before-touring') { args.beforeTouring = true; continue; }
     const key = argv[i].slice(2);
     if (!argv[i].startsWith('--') || !keys.has(key)) throw new Error(`unknown argument ${argv[i]}`);
     if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw new Error(`missing value for ${argv[i]}`);
     args[key] = argv[++i];
   }
   if (!args.out) throw new Error('--out NEW_DIRECTORY is required');
+  if (args.beforeTouring && !args.before) throw new Error('--before-touring requires --before CHECKOUT');
   if (typeof args.times === 'string') args.times = args.times.split(',').map(Number);
   if (!args.times.length || args.times.length > 20 || args.times.some(t => !Number.isFinite(t) || t < 0)
     || new Set(args.times).size !== args.times.length) throw new Error('times must be distinct nonnegative milliseconds');
@@ -74,6 +76,8 @@ export function reviewProblems(run) {
       if (!source) problems.push(`missing real range backdrop at ${at}`);
       else if (frame.backdrop.sourceChecksum !== source.sourceChecksum) problems.push(`unverified range source at ${at}`);
       if (frame.backdrop?.stripSets) problems.push(`unused mountain strip bitmaps at ${at}`);
+      if (run.requireFullResolutionRidge && (frame.dancingRidge?.resolution !== 'output'
+        || frame.dancingRidge?.extraCanvasBytes !== 0)) problems.push(`Dancing Ridge is not a direct output layer at ${at}`);
     }
     const r = frame.residency;
     if (r && (r.overcommits || r.liveBytes + r.pendingBytes > r.budgetBytes)) problems.push(`graphics overcommit at ${at}`);
@@ -91,7 +95,7 @@ export function reviewProblems(run) {
 function entryUrl(url, args, mode) {
   const entry = new URL(url);
   const controls = { bulkExport: 1, exportW: args.width, exportH: args.height, seed: args.seed,
-    perf: 'high', touringScene: mode === 'target' ? '1' : '0', rangeRenderer: 'legacy', rangeTour: 'off',
+    perf: 'high', touringScene: mode === 'target' || args.beforeTouring ? '1' : '0', rangeRenderer: 'legacy', rangeTour: 'off',
     songRange: 'off', lyricGrounding: 'off' };
   for (const [key, value] of Object.entries(controls)) entry.searchParams.set(key, value);
   return entry.href;
@@ -221,6 +225,7 @@ async function captureFrame(page, timeMs, args) {
         profileBytes: mgr.touringBackdrop?.units.byteLength, stripSets: mgr.strips.entries.size } : null,
       nightSky: structuredClone(mgr.touringStarDraw || null),
       skySecrets: structuredClone(mgr.touringMessageDraw || null),
+      dancingRidge: structuredClone(mgr.touringDancingDraw || null),
       residency: mgr.residency?.snapshot?.() || null, quality: smw.perfLevel,
       state: { heardTimeMs: sim.heardTimeMs, worldX: sim.worldX, worldId: sim.worldId,
         actorClockMs: sim.trio?.clockMs ?? null, actorWorldX: sim.trio?.worldX ?? null,
@@ -247,6 +252,8 @@ async function reviewSource(browser, source, mode, args, out, installCounters) {
   const snapshot = await snapshotSource(source);
   const server = await serveSnapshot(snapshot);
   const run = { mode, source: path.resolve(source), sourceDigest: snapshot.digest,
+    requireFullResolutionRidge: mode === 'target',
+    sceneMode: mode === 'target' || args.beforeTouring ? 'touring' : 'engineering-landscape',
     terrainRequests: [], skylineRequests: [], externalRequests: [], errors: [], frames: [], seekChecks: [],
     scope: 'Fixed export clock; operation counts and accounted graphics bytes. Redraw wall times include host rasterization and are not live FPS or GPU timings.' };
   let context;
@@ -333,7 +340,7 @@ async function reviewSource(browser, source, mode, args, out, installCounters) {
 export async function main(argv = process.argv.slice(2)) {
   const args = parseReviewArgs(argv);
   if (args.help) {
-    console.log('Usage: node tools/touring-trio-review.mjs --out NEW_DIR [--source CHECKOUT] [--before CHECKOUT] [--audio WAV] [--times 8000,64000,180000,340000,500000] [--width 1280 --height 720] [--grid classicPlus] [--quality 0] [--seed 315] [--browser FILE] [--hardware-gpu]');
+    console.log('Usage: node tools/touring-trio-review.mjs --out NEW_DIR [--source CHECKOUT] [--before CHECKOUT --before-touring] [--audio WAV] [--times 8000,64000,180000,340000,500000] [--width 1280 --height 720] [--grid classicPlus] [--quality 0] [--seed 315] [--browser FILE] [--hardware-gpu]');
     return;
   }
   const out = path.resolve(args.out);

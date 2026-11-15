@@ -3,6 +3,7 @@ import { createTouringStarAtlas } from './TouringStarAtlas.js';
 import { TouringSkyMessages } from './TouringSkyMessages.js';
 import { paintTouringRidge, paintTouringSnow } from './TouringRidgePainter.js';
 import { drawTouringDancingRidge } from './TouringDancingRidge.js';
+import { prepareTouringRidgeLayer, cutTouringRidgeWindow } from '../render/TouringRidgeLayer.js';
 import { stormAt, drawStormSky, arrivingStorm } from './alpine/RangeStorm.js';
 import { ridgeAdvectionPxAt } from './RidgeMotionHistory.js';
 import { RidgeMotionHistory, createRidgeMusicSampler } from './RidgeMotionHistory.js';
@@ -2915,6 +2916,8 @@ export class BiomeManager {
   draw(ctx, canvas, worldX, originX = 0, particleMul = 1, perf = null, groundView = null) {
     this._touringSkyDraw = null;
     this.touringRangeDraw = null;
+    this.touringRidgeFrame = null;
+    this.touringDancingDraw = null;
     if (this.touringTrio) this.rangeNarrative = null;
     this._rangeMidEffects?.reset();
     this._rangeMidTransition = null;
@@ -3380,13 +3383,21 @@ export class BiomeManager {
             const p = u * (shore.length - 1), i = Math.floor(p), f = p - i;
             return shore[i].y * (1 - f) + shore[Math.min(i + 1, shore.length - 1)].y * f;
           };
-          this.touringDancingDraw = drawTouringDancingRidge(c, canvas, {
+          const music = {
             timeMs: this.tSec * 1000, worldX, seed: this.songSeed, baseColor: tint, airColor: skyHorizonNight,
             groove: ridge?.groove ?? this._danceGroove, sustain: ridge?.sustain ?? this._danceSustain,
             kick: ridgeKickEnv(this.tSec * 1000 - this._danceKickMs - DANCE_LAYERS.L2.delaySec * 1000)
               * this._danceKickAmp * (ridge?.kickMul ?? 1),
             bands: this._eqSmoothed, shorelineYAt, sourceCrest: geom.pts,
-          });
+          };
+          const transform = c.getTransform?.();
+          const deferred = this.highResolutionTouringRidge && this.rangeSkyLayer?.drawLegacySky
+            ? prepareTouringRidgeLayer(canvas, { width: this.w, height: this.h }, geom, music,
+              transform ? Math.hypot(transform.c, transform.d) : 0) : null;
+          if (deferred) {
+            this.touringRidgeFrame = deferred;
+            cutTouringRidgeWindow(c, deferred);
+          } else this.touringDancingDraw = drawTouringDancingRidge(c, canvas, music);
         },
       });
       if (!skipShared) this._drawMidDepthLife(ctx, canvas, frame, { worldX, originX, phenomenaFull, particleMul, mandalaColor });

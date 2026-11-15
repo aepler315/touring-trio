@@ -58,6 +58,12 @@ export function drawTouringDancingRidge(ctx, viewport, {
   baseColor = '#405766', airColor = '#718c9c', ...music
 } = {}) {
   const { pts } = touringDancingRidgeGeometry(viewport, music);
+  paintTouringDancingRidge(ctx, viewport, pts, { baseColor, airColor });
+  return { samples: pts.length, timeMs: music.timeMs || 0 };
+}
+
+// The output compositor paints the same frozen geometry directly at its fit.
+export function paintTouringDancingRidge(ctx, viewport, pts, { baseColor, airColor }) {
   const base = hexLerp(baseColor, airColor, .14);
   ctx.save();
   try {
@@ -79,5 +85,4 @@ export function drawTouringDancingRidge(ctx, viewport, {
     pts.forEach((p, i) => { if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
     ctx.stroke();
   } finally { ctx.restore(); }
-  return { samples: pts.length, timeMs: music.timeMs || 0 };
 }

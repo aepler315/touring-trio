@@ -36,6 +36,8 @@ test('review controls pin the same whole-song checkpoints and reject invalid wor
   assert.throws(() => parseReviewArgs(['--out', 'x', '--times', '8000,NaN']), /times/);
   assert.throws(() => parseReviewArgs(['--out', 'x', '--width', '801']), /even/);
   assert.throws(() => parseReviewArgs(['--out', 'x', '--wat']), /unknown/);
+  const comparison = parseReviewArgs(['--out', 'x', '--before', 'source', '--before-touring']);
+  assert.equal(comparison.beforeTouring, true, 'a ridge-only comparison must keep the before cast and camera');
 });
 
 test('DEM request evidence distinguishes generated geography from renderer code and metadata', () => {
@@ -57,6 +59,11 @@ test('review fails absent actors, hidden terrain loading, a failed seek, blank f
     residency: { liveBytes: 40, pendingBytes: 10, budgetBytes: 100, overcommits: 0 } }],
   seekChecks: [{ timeMs: 8000, equalPixels: true, equalState: true }] };
   assert.deepEqual(reviewProblems(good), []);
+  const pixelRidge = structuredClone(good);
+  pixelRidge.requireFullResolutionRidge = true;
+  assert.ok(reviewProblems(pixelRidge).some(p => p.includes('Dancing Ridge')));
+  pixelRidge.frames[0].dancingRidge = { resolution: 'output', extraCanvasBytes: 0 };
+  assert.deepEqual(reviewProblems(pixelRidge), []);
   const bad = structuredClone(good);
   bad.terrainRequests.push('/src/assets/range/v2/teton/manifest.json');
   bad.frames[0].actors.broshi = false;
