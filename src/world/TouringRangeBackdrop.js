@@ -18,8 +18,9 @@ export function createTouringRange(raw) {
   return Object.freeze({ id: 'tetons', name: 'Teton Range', region: 'Wyoming, USA', units,
     lengthM: (units.length - 1) * scan.spacingM, spacingM: scan.spacingM,
     source: raw.meta.source, sourceChecksum: raw.meta.sourceChecksum,
+    divides: sourceDivides(units),
     caption: Object.freeze({ rows: [{ label: 'Pixel backdrop', name: 'Teton Range', region: 'Wyoming, USA' }],
-      stats: 'Scanned skyline · horizontal pan · artistic relief and shading',
+      stats: 'Scanned skyline · artistic spurs and shore · horizontal pan',
       credit: 'Elevation source: Mapzen / AWS Terrain Tiles (Terrarium)' }),
   });
 }
@@ -48,44 +49,140 @@ function sample(range, station) {
   return range.units[i] * (1 - f) + range.units[Math.min(i + 1, range.units.length - 1)] * f;
 }
 
+// Locate divides once on the measured skyline. Interior depth is artwork:
+// these anchors preserve the identity/pan of real peaks without claiming a DEM.
+function sourceDivides(units) {
+  const divides = [];
+  for (let cell = 0; cell < units.length - 1; cell += 72) {
+    let station = cell;
+    for (let i = cell + 1; i < Math.min(units.length, cell + 72); i++) {
+      if (units[i] > units[station]) station = i;
+    }
+    const last = divides.at(-1);
+    if (last != null && station - last < 30) {
+      if (units[station] > units[last]) divides[divides.length - 1] = station;
+    } else divides.push(station);
+  }
+  return Object.freeze(divides);
+}
+
+// Source-space inlets and headlands: independent of viewport, frame order and
+// pan. The .56 water axis stays fixed; only the land's edge advances into it.
+function shoreFraction(station) {
+  return .578 + .016 * Math.sin(station * .027 + .6)
+    + .009 * Math.sin(station * .069 + 1.8) + .004 * Math.sin(station * .143);
+}
+
 export function rangeGeometry(range, timeMs, durationMs, { width, height }) {
   const pan = rangePanAt(range, timeMs, durationMs);
   const count = Math.min(512, Math.max(48, Math.ceil(width / 4)));
   const bottomY = height * .56, reliefPx = height * .235;
   const yAt = station => bottomY - height * .035 - sample(range, station) * reliefPx;
-  const pts = Array.from({ length: count + 1 }, (_, i) => {
+  const shoreAt = station => height * Math.max(.562, shoreFraction(station));
+  const xAt = station => (station - pan.start) / pan.span * width;
+  const pts = [], shoreline = [], foothills = [[], []];
+  for (let i = 0; i <= count; i++) {
     const x = i * width / count, station = pan.start + i * pan.span / count;
-    return { x, y: yAt(station) };
-  });
-  return { pts, bottomY, reliefPx, pan, yAt };
+    const shore = shoreAt(station);
+    pts.push({ x, y: yAt(station) });
+    shoreline.push({ x, y: shore });
+    const folds = .5 + .3 * Math.sin(station * .045 + .9) + .2 * Math.sin(station * .11);
+    foothills[0].push({ x, y: Math.max(yAt(station) + height * .025, shore - height * (.06 + folds * .035)) });
+    foothills[1].push({ x, y: shore - height * (.014 + folds * .026) });
+  }
+  const spurs = [];
+  for (const station of range.divides) {
+    if (station < pan.start - 110 || station > pan.end + 110) continue;
+    const seed = station * .173, side = Math.sin(seed) < 0 ? -1 : 1;
+    const end = station + side * (36 + 48 * (.5 + .5 * Math.sin(seed * 3)));
+    const top = yAt(station), foot = shoreAt(end) - height * .003;
+    const points = [];
+    for (let i = 0; i <= 10; i++) {
+      const q = i / 10;
+      const s = station + (end - station) * q + Math.sin(q * 7 + seed) * 34 * q * (1 - q);
+      points.push({ x: xAt(s), y: top + (foot - top) * Math.pow(q, .8), width: (6 + 22 * q) / pan.span * width });
+    }
+    const branches = [];
+    for (const index of [3, 5, 7]) {
+      const root = points[index], q = index / 10;
+      const direction = index === 5 ? -side : side;
+      const reach = (25 + 26 * q) / pan.span * width;
+      const tipY = root.y + (foot - root.y) * .66;
+      const branch = [];
+      for (let i = 0; i <= 6; i++) {
+        const u = i / 6;
+        branch.push({ x: root.x + direction * reach * u,
+          y: root.y + (tipY - root.y) * Math.pow(u, .78),
+          width: (3 + 13 * u) / pan.span * width });
+      }
+      branches.push(branch);
+    }
+    spurs.push({ station, points, branches });
+  }
+  return { pts, bottomY, reliefPx, pan, yAt, shoreline, foothills, spurs };
 }
 
-export function drawTouringRange(ctx, viewport, range, { timeMs, durationMs, airColor = '#718c9c', baseColor = '#5e7383', quality = 0 }) {
+function trace(ctx, points) {
+  for (const [i, p] of points.entries()) {
+    if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+  }
+}
+
+function landPath(ctx, crest, shore) {
+  ctx.beginPath(); trace(ctx, crest);
+  for (let i = shore.length - 1; i >= 0; i--) ctx.lineTo(shore[i].x, shore[i].y);
+  ctx.closePath();
+}
+
+// A winding divide with broad lit shoulders and a narrow shaded drainage.
+// Several linked points per branch avoid the old summit-to-flat-floor wedges.
+function paintSpur(ctx, points, light, dark, alpha) {
+  ctx.beginPath(); trace(ctx, points);
+  for (let i = points.length - 1; i >= 0; i--) {
+    const p = points[i]; ctx.lineTo(p.x - p.width, p.y);
+  }
+  ctx.closePath(); ctx.fillStyle = light; ctx.globalAlpha = alpha; ctx.fill();
+  ctx.beginPath(); trace(ctx, points);
+  for (let i = points.length - 1; i >= 0; i--) {
+    const p = points[i]; ctx.lineTo(p.x + p.width * 1.3, p.y);
+  }
+  ctx.closePath(); ctx.fillStyle = dark; ctx.globalAlpha = alpha * .8; ctx.fill();
+}
+
+export function drawTouringRange(ctx, viewport, range, { timeMs, durationMs, airColor = '#718c9c', baseColor = '#5e7383', quality = 0, drawDancingRidge = null }) {
   const geom = rangeGeometry(range, timeMs, durationMs, viewport);
-  const { pts, bottomY, pan, yAt } = geom;
+  const { pts, bottomY, pan, shoreline, foothills, spurs } = geom;
   const base = hexLerp(baseColor, airColor, .3);
+  const light = hexLerp(base, '#d0dfe5', .21), dark = hexLerp(base, '#152b39', .32);
   ctx.save();
   try {
     ctx.globalCompositeOperation = 'source-over';
-    ctx.beginPath(); ctx.moveTo(0, bottomY);
-    for (const p of pts) ctx.lineTo(p.x, p.y);
-    ctx.lineTo(viewport.width, bottomY); ctx.closePath();
-    ctx.fillStyle = base; ctx.fill(); ctx.clip();
-    // Facets are artwork anchored in source station space. They travel with
-    // the mountain instead of crawling across it or inventing new peaks.
-    const stride = quality >= 4 ? 72 : 36;
-    const xAt = station => (station - pan.start) / pan.span * viewport.width;
-    for (let station = Math.floor(pan.start / stride) * stride; station <= pan.end; station += stride) {
-      const x = xAt(station), nextX = xAt(station + stride);
-      ctx.beginPath(); ctx.moveTo(x, yAt(station));
-      ctx.lineTo(nextX, yAt(station + stride)); ctx.lineTo(x + (nextX - x) * .55, bottomY); ctx.closePath();
-      ctx.fillStyle = hexLerp(base, station / stride % 2 === 0 ? '#d0dfe5' : '#1e3444', .12);
-      ctx.fill();
+    landPath(ctx, pts, shoreline);
+    ctx.fillStyle = base; ctx.fill();
+    ctx.save(); ctx.clip();
+    // The musical ridge lives behind the nearer spurs, as in the original
+    // L2/L3 stack. Its body must not blanket their branching relief.
+    drawDancingRidge?.(ctx, geom);
+    for (const spur of spurs) {
+      for (const branch of spur.branches) paintSpur(ctx, branch, light, dark, .42);
+      paintSpur(ctx, spur.points, light, dark, .42);
     }
+    ctx.globalAlpha = 1;
     const shadow = ctx.createLinearGradient(0, bottomY - geom.reliefPx, 0, bottomY);
-    shadow.addColorStop(0, 'rgba(5,14,25,0)'); shadow.addColorStop(1, 'rgba(5,14,25,.48)');
-    ctx.fillStyle = shadow; ctx.fillRect(0, bottomY - geom.reliefPx - viewport.height * .04, viewport.width, geom.reliefPx + viewport.height * .04);
+    shadow.addColorStop(0, 'rgba(5,14,25,0)'); shadow.addColorStop(1, 'rgba(5,14,25,.3)');
+    ctx.fillStyle = shadow; ctx.fillRect(0, bottomY - geom.reliefPx - viewport.height * .04, viewport.width, geom.reliefPx * 1.5);
+    ctx.restore();
+    // Successive low shoulders conceal the foot of the range. Their coves
+    // keep open water between headlands rather than a ruler-straight baseline.
+    for (let i = quality >= 4 ? 1 : 0; i < foothills.length; i++) {
+      landPath(ctx, foothills[i], shoreline);
+      ctx.fillStyle = hexLerp(base, '#102b32', .32 + i * .16); ctx.fill();
+    }
+    ctx.globalAlpha = .28; ctx.strokeStyle = hexLerp(base, airColor, .7); ctx.lineWidth = 1;
+    ctx.beginPath(); trace(ctx, shoreline); ctx.stroke();
   } finally { ctx.restore(); }
   return { id: range.id, timeMs, startM: pan.start * range.spacingM,
-    endM: pan.end * range.spacingM, reliefPx: geom.reliefPx, samples: pts.length };
+    endM: pan.end * range.spacingM, reliefPx: geom.reliefPx, samples: pts.length,
+    shoreline, viewport: { width: viewport.width, height: viewport.height },
+    waterY: bottomY, spurs: spurs.length, branches: spurs.length * 3 };
 }

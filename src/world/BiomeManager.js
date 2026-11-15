@@ -1,5 +1,6 @@
 import { CanvasBuffers } from '../render/CanvasResidency.js';
 import { paintTouringRidge, paintTouringSnow } from './TouringRidgePainter.js';
+import { drawTouringDancingRidge } from './TouringDancingRidge.js';
 import { stormAt, drawStormSky, arrivingStorm } from './alpine/RangeStorm.js';
 import { ridgeAdvectionPxAt } from './RidgeMotionHistory.js';
 import { RidgeMotionHistory, createRidgeMusicSampler } from './RidgeMotionHistory.js';
@@ -3335,10 +3336,24 @@ export class BiomeManager {
     // about to sit in front of, at the same pull the sky gradient just used.
     const tint = ensureContrast(this._rotated(this.lerpCache.get(A.silhouette, B.silhouette, t)), skyHorizonNight, 0.14);
     if (this.touringBackdrop) {
-      this._drawHorizonEQ(ctx, canvas, worldX, A, B, t);
+      const ridge = this._ridgeEnvelope();
       this.touringRangeDraw = drawTouringRange(ctx, canvas, this.touringBackdrop, {
         timeMs: this.tSec * 1000, durationMs: this.durationMs,
         baseColor: tint, airColor: skyHorizonNight, quality: this._perf?.level ?? 0,
+        drawDancingRidge: (c, geom) => {
+          const shore = geom.shoreline;
+          const shorelineYAt = u => {
+            const p = u * (shore.length - 1), i = Math.floor(p), f = p - i;
+            return shore[i].y * (1 - f) + shore[Math.min(i + 1, shore.length - 1)].y * f;
+          };
+          this.touringDancingDraw = drawTouringDancingRidge(c, canvas, {
+            timeMs: this.tSec * 1000, worldX, baseColor: tint, airColor: skyHorizonNight,
+            groove: ridge?.groove ?? this._danceGroove, sustain: ridge?.sustain ?? this._danceSustain,
+            kick: ridgeKickEnv(this.tSec * 1000 - this._danceKickMs - DANCE_LAYERS.L2.delaySec * 1000)
+              * this._danceKickAmp * (ridge?.kickMul ?? 1),
+            bands: this._eqSmoothed, shorelineYAt, sourceCrest: geom.pts,
+          });
+        },
       });
       if (!skipShared) this._drawMidDepthLife(ctx, canvas, frame, { worldX, originX, phenomenaFull, particleMul, mandalaColor });
       this._drawFogBanks(ctx, canvas);

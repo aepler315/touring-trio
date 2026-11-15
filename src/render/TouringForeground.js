@@ -1,3 +1,5 @@
+import { drawTouringWaterReflection } from './TouringWaterReflection.js';
+
 // Pixel scenery and physical bodies deliberately have different resolutions.
 // Paint directly into the final fit: no extra full-frame buffer or GPU scene.
 export const TOURING_SUPPORT_FRAC = .84;
@@ -7,6 +9,16 @@ export function drawTouringForeground(ctx, fit, sim, cast, particleMul = 1) {
   const w = sim.stageW || 1280, h = sim.stageH || 720;
   const sx = fit.width / w, sy = fit.height / h;
   const offset = h * TOURING_SUPPORT_FRAC - sim.stageAnchor.groundY;
+  if (sim.biomes) {
+    const range = sim.biomes.touringRangeDraw;
+    const sky = sim.biomes.rangeSkyLayer;
+    sim.biomes.touringWaterDraw = drawTouringWaterReflection(ctx, fit, {
+      timeMs: sim.heardTimeMs, quality: sim.perf?.level ?? 0,
+      stage: { width: w, height: h },
+      viewport: range?.viewport || (sky ? { width: sky.width, height: sky.height } : { width: w, height: h }),
+      waterY: range?.waterY, shoreline: range?.shoreline,
+    });
+  }
   ctx.save();
   try {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -61,14 +73,10 @@ function paintStage(ctx, sim, w, bottom) {
   ctx.fillStyle = body; ctx.fill();
   ctx.save(); ctx.clip();
   const rows = (sim.perf?.level ?? 0) >= 4 ? [0, .22, .58, 1] : [0, .09, .23, .46, .72, 1];
-  const yAt = (x, depth) => surface(x) + (bottom - surface(x)) * depth;
   ctx.beginPath();
   for (const depth of rows) trace(depth);
   for (let x = left; x <= right; x += step) {
     ctx.moveTo(x, surface(x)); ctx.lineTo(x, bottom);
-    for (let r = 1; r < rows.length; r++) {
-      ctx.moveTo(x, yAt(x, rows[r - 1])); ctx.lineTo(x + step, yAt(x + step, rows[r]));
-    }
   }
   ctx.strokeStyle = 'rgba(95,182,209,.24)'; ctx.lineWidth = .7; ctx.stroke();
   ctx.restore();

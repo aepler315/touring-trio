@@ -46,6 +46,45 @@ test('global relief is independent of viewport and frame order, with bounded geo
   assert.deepEqual(resized.pan, a.pan);
 });
 
+test('headlands break the straight far shore and branching spurs project toward the water', async () => {
+  const range = await loadTouringRange();
+  const view = { width: 1408, height: 848 };
+  for (const time of [0, 64000, 340000, 500000]) {
+    const geom = rangeGeometry(range, time, 514000, view);
+    const ys = geom.shoreline.map(p => p.y);
+    assert.ok(Math.max(...ys) - Math.min(...ys) > view.height * .025, 'visible coves and headlands');
+    assert.ok(Math.min(...ys) >= geom.bottomY, 'land never uncovers a gap above the water axis');
+    assert.ok(Math.max(...ys) < view.height * .65, 'open water stays behind the performers');
+    assert.ok(geom.spurs.length >= 3 && geom.spurs.length <= 20);
+    assert.ok(geom.spurs.some(s => s.branches.length >= 2), 'lateral branches, not a repeated triangular face');
+    for (const s of geom.spurs) {
+      assert.ok(s.points.length >= 7);
+      assert.ok(s.points.at(-1).y > s.points[0].y, 'ridge descends toward camera');
+      assert.ok(s.points.some(p => Math.abs(p.x - s.points[0].x) > 4), 'winding divides');
+    }
+  }
+});
+
+test('interpretive spurs remain anchored to the real source through pan, seek and resize', async () => {
+  const range = await loadTouringRange(), view = { width: 1408, height: 848 };
+  const a = rangeGeometry(range, 64000, 514000, view);
+  const b = rangeGeometry(range, 65000, 514000, view);
+  const sa = a.spurs.find(s => b.spurs.some(other => other.station === s.station));
+  assert.ok(sa);
+  const sb = b.spurs.find(s => s.station === sa.station);
+  assert.equal(sa.points[0].y, sb.points[0].y);
+  const travel = (b.pan.start - a.pan.start) / a.pan.span * view.width;
+  for (let i = 0; i < sa.points.length; i++) {
+    assert.ok(Math.abs(sa.points[i].x - sb.points[i].x - travel) < 1e-8);
+    assert.equal(sa.points[i].y, sb.points[i].y);
+  }
+  assert.deepEqual(rangeGeometry(range, 64000, 514000, view).spurs, a.spurs);
+  const resized = rangeGeometry(range, 64000, 514000, { width: 2816, height: 1696 });
+  const sr = resized.spurs.find(s => s.station === sa.station);
+  assert.equal(sr.points[0].x, sa.points[0].x * 2);
+  assert.equal(sr.points.at(-1).y, sa.points.at(-1).y * 2);
+});
+
 test('real backdrop bypasses procedural strip preparation and keeps the trio physical scene', async () => {
   const range = await loadTouringRange();
   const conductor = new Conductor(); conductor.load({ timeline: [], durationMs: 60000, bpm: 120, barGrid: [] });
@@ -105,6 +144,6 @@ test('the pixel painter never touches bodies, support, camera or image buffers',
     { timeMs: 40000, durationMs: 100000, airColor: '#718c9c', quality: 6 });
   assert.equal(drawn.id, 'tetons');
   assert.ok(calls.some(c => c[0] === 'fill'));
-  assert.ok(calls.filter(c => c[0] === 'fill').length < 70);
+  assert.ok(calls.filter(c => c[0] === 'fill').length < 170);
   assert.ok(!calls.some(c => ['drawImage', 'getImageData', 'setTransform'].includes(c[0])));
 });
