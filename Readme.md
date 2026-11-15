@@ -78,9 +78,10 @@ hands off to the loader. **Stop** returns to the upload screen.
 
 The current page accepts local recordings, a music folder, URL loads and
 the sample. MIDI files and SoundFonts are not supported; song-search
-controls are not exposed. The local Soulseek/free-music bridge remains for
-internal or legacy use; Docker and a Soulseek account are not required for
-playback. Every song plays its own audio.
+controls are available through **Find a song**. Free music works without an
+account; choose **Soulseek** to connect your account. Search works through the
+local bridge or the hosted session bridge on Render. Docker is optional for
+local slskd; it is not required for direct Soulseek login or ordinary playback. Every song plays its own audio.
 
 ## Your music library
 
@@ -395,7 +396,7 @@ maintained upload regression suite.
 - [Browsers with no file chooser](docs/chooserless-webviews.md) — why the
   upload button opens the keyboard in some in-app browsers, why that is not
   fixable from the page, and the URL route offered instead.
-- [Soulseek bridge notes](docs/soulseek.md) — retained backend tooling;
+- [Soulseek music search](docs/soulseek.md) — local and hosted setup;
   the current upload page does not expose its search/connect controls.
 
 Display settings choose the pixel detail and Fit/Integer scaling; quality is Auto or Economy. Open **Display** during playback to change them. [Pixel presentation](docs/pixel-presentation.md) explains migration and exports; [landscape peaks](docs/landscape-peaks.md) explains climax storms.

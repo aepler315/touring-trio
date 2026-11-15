@@ -1,94 +1,108 @@
-# Song search (free music + Soulseek)
+# Music search and Soulseek
 
-Midio’s **Find a song** panel works with **zero setup**. Free music is the
-default — no accounts, no API keys. Soulseek is an optional upgrade.
+**Find a song** is available on the title screen. Search free music immediately,
+or choose **Soulseek**, enter your username and password, and select **Connect
+Soulseek**. Choose a result's **Play** button to download and play it through the
+same audio analysis and trio performance as a dropped recording.
 
-## What players see
+Free results combine the demo catalog and Internet Archive open audio. Only
+choose recordings you have permission to use. A Soulseek account is required
+for network search; free search does not imply a Soulseek connection.
 
-1. Type a song / artist → **Search**
-2. Results show **Title · Artist · Album · Length**
-3. Hit **Play** — the track loads into the same path as a drag-and-drop
+## Local app
 
-Same version of a track is shown once (best quality). Instrumentals, remixes,
-lives, etc. stay as separate rows.
+Use Node 24, then run `npm ci` and `npm start`. Open
+[the local app](http://127.0.0.1:8080). The Node server provides the same-origin
+`/api/soulseek/*` bridge. A plain static preview has no local search bridge.
 
-| Source | When | Needs |
-| --- | --- | --- |
-| **Free music** (default) | Always | Nothing |
-| SoundHelix demos | Always | Nothing |
-| Internet Archive open audio | Free search | Nothing (no API key) |
-| **Soulseek via slskd** | `docker compose up -d slskd` + optional login | Soulseek account only |
-| **Direct Soulseek** | Connect panel | Soulseek username + password |
+Direct account login needs no Docker. For an existing local slskd daemon, use
+**Soulseek → Local bridge settings**, choose **Local slskd**, and enter its
+loopback URL and optional operator API key. The bundled daemon can be started
+with `npm run slskd`. The app confirms the selected daemon is reachable and
+logged in; an unavailable or unsigned-in explicit source produces an actionable
+error rather than silently returning free results.
 
-## Free music (default)
+If the operator set `MIDIO_BRIDGE_TOKEN`, enter it in **Local bridge settings**.
+Daemon keys, bridge tokens and passwords are never saved to browser storage.
+`SLSK_USER` / `SLSK_PASS` or `SLSKD_URL` / `SLSKD_API_KEY` can also be supplied as
+process environment variables. Docker Compose reads its `.env`; `npm start`
+does not automatically load a `.env` file.
 
-No sign-in. Search hits a small curated demo catalog plus
-[Internet Archive](https://archive.org) open audio. Perfect for trying Midio
-or playing when you don’t want network P2P.
+The local server remains loopback-only unless an operator explicitly configures
+its existing protected LAN mode. Loopback URLs, host/origin checks and download
+path restrictions remain in force.
 
-## Bundled slskd (recommended for Soulseek)
+## Hosted app
 
-The repo ships a ready-to-run [slskd](https://github.com/slskd/slskd) config.
-The bundled API and Soulseek listener bind to loopback by default; no shared
-administrator key or web password is committed to the repository.
+The static Render site uses the HTTPS API origin in `src/config/soulseek.json`.
+The deployed bridge runs `npm run start:soulseek` in a separate Node web service.
+The public configuration contains no credentials. `SOULSEEK_ALLOWED_ORIGINS`
+allowlists the frontend origin; `PUBLIC_ORIGIN` can add the service's own origin.
+`SOULSEEK_TRUST_PROXY=1` uses the Render proxy's client address for admission limits.
 
-```sh
-# optional: put your Soulseek account in .env (see .env.example)
-cp .env.example .env   # then edit SLSK_USER / SLSK_PASS
+Each browser gets an opaque token held only in memory. Its worker owns separate
+account credentials, search IDs, results and peer connections. Closing the page,
+idle expiry or a service restart ends the session; reconnect in the app when
+asked. The hosted bridge never inherits an operator's Soulseek account or local
+daemon configuration. It supports free music and direct login; local slskd
+settings remain in the local app.
 
-docker compose up -d slskd
-npm start
-```
+Hosted downloads are limited to 64 MiB, with one active transfer at a time. Only
+canonical catalog records and results returned to that session can be downloaded.
+The upstream readers enforce the hosted bound before buffering. Local transfers
+retain the existing 256 MiB limit. Sessions and temporary downloads are cleaned
+up; there is no persistent account database or recording library on the bridge.
 
-- slskd UI/API: http://127.0.0.1:5030 (authentication is disabled only because
-  the Compose port is loopback-bound; configure authentication before exposing it)
-- Midio auto-detects `http://127.0.0.1:5030` without a repository-shipped key
-- Finished downloads land in `data/slskd-downloads/` (shared volume)
+Render's free service can take about a minute to wake after idle; the client
+allows a longer initial connection window and offers retry. See
+[Render's free service behavior](https://render.com/docs/free#spinning-down-on-idle).
+Hosted Soulseek uses outbound peer connections. Some peers require an incoming
+connection and may be unreachable from the hosted bridge; the local app supports
+normal incoming peer connectivity when its network permits it.
 
-Files:
+## API
 
-| Path | Purpose |
-| --- | --- |
-| [`docker-compose.yml`](../docker-compose.yml) | slskd service |
-| [`slskd/slskd.yml`](../slskd/slskd.yml) | loopback-only local config + dirs |
-| [`.env.example`](../.env.example) | optional Soulseek creds |
-
-## Optional: Soulseek login in the game
-
-Open **Soulseek** on the title search panel → enter username + password →
-**Connect Soulseek**. That uses the direct client (or your auto-detected slskd).
-
-Advanced → slskd: only if you run slskd on another host. The bridge accepts
-only loopback slskd URLs; provide an operator-managed API key when your local
-slskd instance requires one.
-
-Env overrides (server):
-
-```sh
-export SLSK_USER=yourname
-export SLSK_PASS=yourpass
-# or custom slskd:
-export SLSKD_URL=http://127.0.0.1:5030
-export SLSKD_API_KEY=your-operator-managed-key
-export SLSKD_DOWNLOADS=./data/slskd-downloads
-# If the Midio server is reachable from a LAN, require a separate bridge token:
-export MIDIO_BRIDGE_TOKEN=generate-a-long-random-value
-npm start
-```
-
-## API surface
+Local routes preserve their existing protection. Hosted routes first require
+`POST /api/soulseek/session` with an allowed Origin; the returned token is sent
+as `Authorization: Bearer …` on subsequent requests. `DELETE` on that session
+route releases it. The token is not an account password and is not persisted.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/soulseek/status` | Active backend + `slskdReady` / `freeSearch` |
-| `POST` | `/api/soulseek/config` | Set backend (`free` \| `direct` \| `slskd`) |
-| `DELETE` | `/api/soulseek/config` | Clear → free |
-| `POST` | `/api/soulseek/search` | `{ "query": "…" }` |
-| `GET` | `/api/soulseek/search/:id` | Poll results |
-| `POST` | `/api/soulseek/download` | `{ item }` → audio bytes |
-| `GET` | `/api/soulseek/demo` | Free catalog snapshot |
+| GET | `/healthz` | Hosted process health |
+| GET | `/api/soulseek/status` | Selected source's actual readiness |
+| POST / DELETE | `/api/soulseek/config` | Connect or clear this account |
+| POST | `/api/soulseek/search` | Start a query |
+| GET | `/api/soulseek/search/:id` | Poll this session's results |
+| POST | `/api/soulseek/download` | Load an authorized result |
+| GET | `/api/soulseek/demo` | Demo catalog |
 
-## Copyright
+## Validation
 
-- **Free results**: open / demo-permitted audio.
-- **Soulseek**: peer-to-peer. **Only download files you have the right to use.**
+Focused tests cover daemon readiness, direct login lifecycle, raw passwords,
+secret storage, session isolation, CORS, download provenance and limits, retries,
+polling completion, stale downloads, browser navigation and local server access.
+`tools/soulseek-smoke.mjs` checks the actual browser search → Play handoff with
+permitted SoundHelix demo audio. Captures and private test data stay in `.smoke/`.
+
+A successful real Soulseek-account login and peer transfer require the user's
+account in the UI; no credentials are stored in this repository or test fixtures.
+
+
+### Repair evidence
+
+The local browser completed six checks with real permitted SoundHelix audio:
+13 search results, account form access, a real download, normal performance
+startup and advancing audio, with no browser errors or stored account secrets.
+Mobile search, account form and the original file picker remain reachable.
+Captures: `.smoke/soulseek-local-browser`; independent review found no remaining
+P1/P2 after the capacity, streaming limit, navigation and direct-adapter fixes.
+Lint, the 492-module graph and production staging passed.
+
+Full Node run: 5,831 cases, 5,810 passed, 20 skipped, one failure in the existing
+50ms geographic shot-planning timing assertion. This unrelated planner/test is
+byte-identical to the parent checkout and the same threshold sensitivity is
+already recorded in `touring-trio-validation.md`. This run measured55.3ms fresh;
+an isolated retry measured51.1ms; a control on the original checkout measured
+49.5ms and passed. No threshold or planner code was changed. All Soulseek-specific
+checks passed; the optional geographic planner is not used by music search.

@@ -215,61 +215,76 @@ function rememberSearch(id, search) {
 let runtimeConfig = null;
 let directClient = null;
 let directClientPromise = null;
+let directGeneration = 0;
+let directConnected = false;
 /** Last direct-mode login failure message, cleared on success — lets
  *  getStatus() say "login failed: X" instead of pretending connected. */
 let directLoginError = null;
 /** @type {null | { ok: boolean, url: string, checkedAt: number, loggedIn?: boolean }} */
 let slskdProbe = null;
+// Credential context belongs to the private cache, never its returned payload.
+let slskdProbeKey = null;
 
 // ── Config resolution ──────────────────────────────────────────────────────
 
 async function probeSlskd(url = BUNDLED_SLSKD_URL, key = BUNDLED_SLSKD_KEY) {
+  url = assertLoopbackSlskdUrl(url);
+  key = String(key || '');
   const now = Date.now();
-  if (slskdProbe && slskdProbe.url === url && now - slskdProbe.checkedAt < 8_000) {
+  if (slskdProbe && slskdProbe.url === url && slskdProbeKey === key && now - slskdProbe.checkedAt < 8_000) {
     return slskdProbe;
   }
+  const remember = (result) => {
+    slskdProbeKey = key;
+    slskdProbe = { ...result, url, checkedAt: now };
+    return slskdProbe;
+  };
   try {
     const res = await fetch(`${url}/api/v0/application`, {
       headers: { Accept: 'application/json', 'X-API-Key': key },
       signal: AbortSignal.timeout(2_500),
     });
     if (!res.ok) {
-      slskdProbe = { ok: false, url, checkedAt: now };
-      return slskdProbe;
+      return remember({ ok: false, loggedIn: false, error: [401, 403].includes(res.status)
+        ? 'slskd rejected authentication. Check its API key.'
+        : `Local slskd is unavailable (HTTP ${res.status}). Check that slskd is running.` });
     }
-    const data = await res.json().catch(() => ({}));
-    const loggedIn = !!(
-      data?.server?.isConnected ||
-      data?.server?.isLoggedIn ||
-      data?.state?.isConnected ||
-      data?.soulseek?.isConnected
-    );
-    slskdProbe = { ok: true, url, key, checkedAt: now, loggedIn, raw: data };
-    return slskdProbe;
+    let data;
+    try { data = await res.json(); }
+    catch { return remember({ ok: false, loggedIn: false, error: 'Local slskd returned an invalid application status.' }); }
+    const server = data?.server || data?.soulseek || data?.state;
+    if (!server || typeof server !== 'object') {
+      return remember({ ok: false, loggedIn: false, error: 'Local slskd returned an invalid application status.' });
+    }
+    // slskd's TCP connection and its Soulseek login are independent states.
+    // A known false login must not be overridden by isConnected=true.
+    const connected = typeof server.isConnected === 'boolean' ? server.isConnected : /\bConnected\b/.test(server.state || '');
+    const loggedIn = connected && (typeof server.isLoggedIn === 'boolean'
+      ? server.isLoggedIn : /\bLoggedIn\b/.test(server.state || ''));
+    return remember({ ok: true, loggedIn });
   } catch {
-    slskdProbe = { ok: false, url, checkedAt: now };
-    return slskdProbe;
+    return remember({ ok: false, loggedIn: false, error: 'Could not reach local slskd. Start slskd and check its URL and API key.' });
   }
 }
 
 function activeConfigSync() {
   if (runtimeConfig) return runtimeConfig;
-  if (process.env.SLSK_USER && process.env.SLSK_PASS) {
+  if (process.env.SLSK_USER || process.env.SLSK_PASS) {
     return {
       mode: 'direct',
       slskUser: process.env.SLSK_USER,
       slskPass: process.env.SLSK_PASS,
     };
   }
-  if (process.env.SLSKD_URL && process.env.SLSKD_API_KEY) {
+  if (process.env.SLSKD_URL || process.env.SLSKD_API_KEY) {
     return {
       mode: 'slskd',
-      slskdUrl: assertLoopbackSlskdUrl(process.env.SLSKD_URL),
-      slskdKey: process.env.SLSKD_API_KEY,
+      slskdUrl: BUNDLED_SLSKD_URL,
+      slskdKey: BUNDLED_SLSKD_KEY,
     };
   }
   // Prefer auto-detected bundled slskd when last probe succeeded
-  if (slskdProbe?.ok) {
+  if (slskdProbe?.ok && slskdProbe.url === BUNDLED_SLSKD_URL && slskdProbeKey === BUNDLED_SLSKD_KEY) {
     return {
       mode: 'slskd',
       slskdUrl: slskdProbe.url,
@@ -281,16 +296,23 @@ function activeConfigSync() {
   return { mode: 'free' };
 }
 
-function activeConfig() {
-  return activeConfigSync();
+async function activeConfig() {
+  let cfg = activeConfigSync();
+  const probe = cfg.mode === 'slskd'
+    ? await probeSlskd(cfg.slskdUrl, cfg.slskdKey)
+    : cfg.mode === 'free' || cfg.mode === 'demo' ? await probeSlskd() : null;
+  if (cfg.auto || cfg.mode === 'free' || cfg.mode === 'demo') cfg = activeConfigSync();
+  return { cfg, probe };
 }
 
 export async function setConfig(cfg) {
   const resetDirect = () => {
+    directGeneration++;
     // A 2.x client holds its server connection and incoming-peer listener.
     try { directClient?.destroy?.(); } catch { /* already down */ }
     directClient = null;
     directClientPromise = null;
+    directConnected = false;
     directLoginError = null;
   };
   if (!cfg || typeof cfg !== 'object') {
@@ -318,22 +340,26 @@ export async function setConfig(cfg) {
     runtimeConfig = { mode: 'slskd', slskdUrl: url, slskdKey: key };
     resetDirect();
     slskdProbe = null;
-    return { mode: 'slskd', slskdUrl: url, connected: true };
+    slskdProbeKey = null;
+    return getStatus();
   }
   if (mode === 'direct') {
     const user = String(cfg.slskUser || cfg.user || '').trim();
-    const pass = String(cfg.slskPass || cfg.pass || cfg.password || '').trim();
+    const pass = String(cfg.slskPass ?? cfg.pass ?? cfg.password ?? '');
     if (!user || !pass) throw new Error('Soulseek login needs username and password');
     runtimeConfig = { mode: 'direct', slskUser: user, slskPass: pass };
+    const configured = runtimeConfig;
     resetDirect();
     // Actually attempt the login now, so the response tells the truth:
     // connected:true only once server.slsknet.org accepted the credentials.
     // Previously this returned connected:true unconditionally, so the UI
     // said "Connected" right up until the first search failed.
     try {
-      await getDirectClient(runtimeConfig);
+      await getDirectClient(configured);
+      if (runtimeConfig !== configured) return getStatus();
       return { mode: 'direct', user, connected: true, note: `Soulseek login as ${user}` };
     } catch (err) {
+      if (runtimeConfig !== configured) return getStatus();
       return {
         mode: 'direct',
         user,
@@ -346,32 +372,32 @@ export async function setConfig(cfg) {
 }
 
 export async function getStatus() {
-  // Always probe bundled slskd so we can upgrade free → slskd silently
-  const probe = await probeSlskd();
-  const cfg = activeConfigSync();
+  // Explicit slskd settings describe that daemon, not whatever happens to
+  // run on the bundled port. Direct mode need not probe any daemon.
+  const { cfg, probe } = await activeConfig();
   const mode = cfg.mode;
   const connected =
     mode === 'free' ||
     mode === 'demo' ||
-    (mode === 'slskd' && !!cfg.slskdUrl) ||
-    (mode === 'direct' && !!directClient);
-  const needsLogin = false; // free mode always works; Soulseek is optional upgrade
-  const slskdReady = !!probe.ok;
-  const slskdLoggedIn = !!probe.loggedIn;
+    (mode === 'slskd' && !!probe?.ok && !!probe.loggedIn) ||
+    (mode === 'direct' && directConnected);
+  const needsLogin = (mode === 'slskd' && !!probe?.ok && !probe.loggedIn) || (mode === 'direct' && !directConnected);
+  const slskdReady = !!probe?.ok;
+  const slskdLoggedIn = !!probe?.loggedIn;
 
   let note;
-  if (mode === 'slskd' && cfg.auto) {
-    note = slskdLoggedIn
-      ? 'Connected via local slskd — searching the Soulseek network.'
-      : 'Local slskd is up. Add your Soulseek account in Connect (or set SLSK_USER/SLSK_PASS) to search the network. Free music works now.';
-  } else if (mode === 'slskd') {
-    note = `Proxying through slskd at ${cfg.slskdUrl}`;
+  if (mode === 'slskd') {
+    note = !slskdReady ? probe?.error || 'Local slskd is unavailable.'
+      : !slskdLoggedIn ? 'Local slskd is running but is not logged in to Soulseek. Sign in with a Soulseek account in slskd.'
+      : 'Connected via local slskd — searching the Soulseek network.';
   } else if (mode === 'direct') {
-    note = directClient
-      ? `Soulseek login as ${cfg.slskUser}`
-      : directLoginError
-        ? directLoginError
-        : `Soulseek account ${cfg.slskUser} — connecting`;
+    note = !cfg.slskUser || !cfg.slskPass
+      ? 'Sign in with your Soulseek username and password before searching.'
+      : directConnected
+        ? `Soulseek login as ${cfg.slskUser}`
+        : directLoginError
+          ? directLoginError
+          : `Soulseek account ${cfg.slskUser} — connecting`;
   } else {
     note = slskdReady
       ? 'Free music ready. Local slskd detected — optional: add Soulseek login for the full network.'
@@ -483,15 +509,21 @@ async function slskdFetch(cfg, apiPath, opts = {}) {
   if (opts.body && !headers['Content-Type']) {
     headers['Content-Type'] = 'application/json';
   }
-  const res = await fetch(url, {
-    method: opts.method || 'GET',
-    headers,
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-    signal: AbortSignal.timeout(opts.timeoutMs ?? SLSKD_REQUEST_TIMEOUT_MS),
-  });
+  let res;
+  try {
+    res = await fetch(url, {
+      method: opts.method || 'GET',
+      headers,
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+      signal: AbortSignal.timeout(opts.timeoutMs ?? SLSKD_REQUEST_TIMEOUT_MS),
+    });
+  } catch (err) {
+    throw new Error('Could not reach local slskd. Check that slskd is running and retry.', { cause: err });
+  }
   if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(`slskd ${opts.method || 'GET'} ${apiPath} → ${res.status}: ${text.slice(0, 200)}`);
+    // Upstream error bodies can echo credentials or private configuration.
+    const hint = [401, 403].includes(res.status) ? ' Check the slskd API key.' : ' Check the local slskd service.';
+    throw new Error(`slskd ${opts.method || 'GET'} ${apiPath} → HTTP ${res.status}.${hint}`);
   }
   if (res.status === 204) return null;
   const ct = res.headers.get('content-type') || '';
@@ -705,7 +737,10 @@ function readLocatedDownload(found, remotePath) {
 
 // ── Direct Soulseek (slsk-client) ──────────────────────────────────────────
 async function getDirectClient(cfg) {
-  if (directClient) return directClient;
+  if (directClient) {
+    if (!directConnected) throw new Error(directLoginError || 'Soulseek is reconnecting. Wait briefly or sign in again.');
+    return directClient;
+  }
   if (directClientPromise) return directClientPromise;
   if (!cfg.slskUser || !cfg.slskPass) {
     throw new Error('Sign in with your Soulseek username and password first.');
@@ -721,6 +756,7 @@ async function getDirectClient(cfg) {
   // slsk-client 2.x (package.json pins 2.0.2): one SlskClient, then login().
   // The 1.x connect(opts, callback) API this used to call no longer exists,
   // so every direct login failed with "slsk.connect is not a function".
+  const generation = directGeneration;
   const attempt = (async () => {
     let SlskClient;
     try {
@@ -729,11 +765,36 @@ async function getDirectClient(cfg) {
       throw new Error('slsk-client is not installed. Run: npm ci');
     }
     if (typeof SlskClient !== 'function') throw new Error('slsk-client 2.x is required (no SlskClient export)');
+    let incomingPort;
+    if (process.env.SLSK_INCOMING_PORT !== undefined) {
+      const raw = process.env.SLSK_INCOMING_PORT;
+      incomingPort = Number(raw);
+      if (!/^\d+$/.test(raw) || !Number.isSafeInteger(incomingPort) || incomingPort < 0 || incomingPort > 65535) {
+        throw new Error('SLSK_INCOMING_PORT must be an integer from 0 through 65535.');
+      }
+    }
     const client = new SlskClient({
       // A slow handshake to server.slsknet.org needs a realistic round-trip.
       timeout: 15_000,
+      ...(incomingPort !== undefined ? { incomingPort } : {}),
       ...(process.env.SLSK_HOST ? { host: process.env.SLSK_HOST } : {}),
       ...(process.env.SLSK_PORT ? { port: Number(process.env.SLSK_PORT) } : {}),
+    });
+    const current = () => generation === directGeneration && directClient === client;
+    client.on?.('server-disconnect', () => {
+      if (!current()) return;
+      directConnected = false;
+      directLoginError = 'The Soulseek connection was lost. Reconnecting; wait briefly or sign in again.';
+    });
+    client.on?.('server-reconnect', () => {
+      if (!current()) return;
+      directConnected = true;
+      directLoginError = null;
+    });
+    client.on?.('relogged', () => {
+      if (!current()) return;
+      directConnected = false;
+      directLoginError = 'This Soulseek account signed in from another client. Stop the other session, then connect again.';
     });
     try {
       await client.login(cfg.slskUser, cfg.slskPass);
@@ -741,16 +802,21 @@ async function getDirectClient(cfg) {
       try { client.destroy(); } catch { /* already down */ }
       throw new Error(`Soulseek login failed: ${err.message || err}`, { cause: err });
     }
+    if (generation !== directGeneration) {
+      try { client.destroy(); } catch { /* already down */ }
+      throw new Error('Soulseek configuration changed during login. Try again.');
+    }
     directClient = client;
+    directConnected = true;
     return client;
   })();
   directClientPromise = attempt;
   attempt
     .then(() => {
-      directLoginError = null;
+      if (generation === directGeneration) directLoginError = null;
     })
     .catch((err) => {
-      directLoginError = err.message || String(err);
+      if (generation === directGeneration) directLoginError = err.message || String(err);
       // Clear the cache on failure so the NEXT search retries instead of
       // replaying this rejection forever (the old code kept a rejected
       // promise cached until process restart — one "not installed" error
@@ -809,21 +875,41 @@ async function downloadViaDirect(cfg, item) {
  * running) at the same deadline as slskd; the page waits longer than that.
  */
 export async function downloadWithClient(client, item, { deadlineMs = SLSKD_DOWNLOAD_DEADLINE_MS } = {}) {
+  const sizeHint = Number(item.size);
+  if (Number.isFinite(sizeHint) && sizeHint > MAX_DOWNLOAD_BYTES) {
+    throw new Error(`Soulseek download exceeds the ${MAX_DOWNLOAD_BYTES} byte limit`);
+  }
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'midio-slsk-'));
   const outPath = path.join(tmpDir, basename(item.filename).replace(/[^\w.\- ()[\]]+/g, '_'));
-  const signal = AbortSignal.timeout(deadlineMs);
+  const deadline = AbortSignal.timeout(deadlineMs), admission = new AbortController();
+  const signal = AbortSignal.any([deadline, admission.signal]);
+  let transfer, limitError;
+  const checkSize = (progress = {}) => {
+    if (limitError || ![progress.receivedBytes, progress.totalBytes, transfer?.receivedBytes,
+      transfer?.totalBytes, transfer?.size].some(bytes => Number.isFinite(bytes) && bytes > MAX_DOWNLOAD_BYTES)) return;
+    limitError = new Error(`Soulseek download exceeds the ${MAX_DOWNLOAD_BYTES} byte limit`);
+    transfer?.cancel?.(limitError.message);
+    admission.abort(limitError);
+  };
+  const checkStatus = () => checkSize();
   try {
     let result;
     try {
-      result = await client.download({
+      transfer = client.download({
         user: item.user,
         file: item._file || item.filename,
         path: outPath,
-        ...(Number(item.size) > 0 ? { expectedSize: Number(item.size) } : {}),
+        ...(Number.isSafeInteger(sizeHint) && sizeHint > 0 ? { size: sizeHint } : {}),
         signal,
       });
+      transfer.on?.('progress', checkSize);
+      transfer.on?.('status', checkStatus);
+      checkStatus();
+      result = await transfer;
+      if (limitError) throw limitError;
     } catch (err) {
-      if (signal.aborted) throw new Error('Timed out waiting for the Soulseek download', { cause: err });
+      if (limitError) throw limitError;
+      if (deadline.aborted) throw new Error('Timed out waiting for the Soulseek download', { cause: err });
       throw err;
     }
     if (Number.isFinite(result?.size) && result.receivedBytes < result.size) {
@@ -840,6 +926,8 @@ export async function downloadWithClient(client, item, { deadlineMs = SLSKD_DOWN
       contentType: mimeFor(basename(item.filename)),
     };
   } finally {
+    transfer?.off?.('progress', checkSize);
+    transfer?.off?.('status', checkStatus);
     try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* removed with the OS temp dir */ }
   }
 }
@@ -885,14 +973,17 @@ export async function startSearch(query) {
   if (!q) throw new Error('Empty search query');
   if (q.length > 200) throw new Error('Query too long');
 
-  await probeSlskd();
-  const cfg = activeConfigSync();
+  const { cfg, probe } = await activeConfig();
 
   // Prefer live Soulseek when the user (or auto-detected slskd) is ready
   if (cfg.mode === 'slskd' && cfg.slskdUrl) {
-    const probe = slskdProbe;
-    const canSearchNetwork = !cfg.auto || probe?.loggedIn !== false;
-    if (canSearchNetwork) {
+    if (!cfg.auto) {
+      if (!probe?.ok) throw new Error(probe?.error || 'Local slskd is unavailable. Start slskd and check its URL.');
+      if (!probe.loggedIn) throw new Error('slskd is not logged in to Soulseek. Sign in with a Soulseek account in slskd.');
+      const id = await startSlskdSearch(cfg, q);
+      return { id, mode: 'slskd' };
+    }
+    if (probe?.ok && probe.loggedIn) {
       try {
         const id = await startSlskdSearch(cfg, q);
         return { id, mode: 'slskd' };
@@ -900,13 +991,10 @@ export async function startSearch(query) {
         // fall through to free music
       }
     }
-  } else if (cfg.mode === 'direct' && cfg.slskUser) {
-    try {
-      const id = await startDirectSearch(cfg, q);
-      return { id, mode: 'direct' };
-    } catch {
-      // fall through to free music
-    }
+  } else if (cfg.mode === 'direct') {
+    if (!cfg.slskUser || !cfg.slskPass) throw new Error('Sign in with your Soulseek username and password before searching.');
+    const id = await startDirectSearch(cfg, q);
+    return { id, mode: 'direct' };
   }
 
   // Free music — always available, no keys / no sign-in

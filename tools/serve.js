@@ -161,6 +161,7 @@ async function handleApi(req, res, reqPath) {
 }
 
 async function handleRequest(req, res) {
+  res.setHeader('X-Midio-Music-Bridge', '1');
   const reqPath = decodeRequestPath(req.url);
   if (!reqPath) {
     sendJson(res, 400, { error: 'Malformed or forbidden path' });

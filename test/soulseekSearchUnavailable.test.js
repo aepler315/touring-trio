@@ -53,13 +53,13 @@ test('a 405 status response is treated the same as a missing route', async () =>
   assert.equal(s.unavailable, true);
 });
 
-test('a thrown fetch (connection refused) is treated the same as a 404', async () => {
+test('a transient network failure remains visible so the player can retry', async () => {
   globalThis.fetch = async () => { throw new TypeError('Failed to fetch'); };
   const { root } = fakeRoot();
   const s = new SoulseekSearch({ root, onFiles: () => {} });
   await s.refreshStatus();
-  assert.equal(s.unavailable, true);
-  assert.ok(root.classList.contains('hidden'));
+  assert.equal(s.unavailable, false);
+  assert.ok(!root.classList.contains('hidden'));
 });
 
 test('unavailable never sets the old "Server unreachable" developer message', async () => {
@@ -84,7 +84,7 @@ test('a real bridge response (200 JSON) leaves the panel visible and unavailable
 });
 
 test('search() is a no-op once the bridge has been marked unavailable', async () => {
-  globalThis.fetch = async () => { throw new TypeError('Failed to fetch'); };
+  globalThis.fetch = async () => ({ ok: false, status: 404 });
   const { root } = fakeRoot();
   const s = new SoulseekSearch({ root, onFiles: () => {} });
   await s.refreshStatus();
