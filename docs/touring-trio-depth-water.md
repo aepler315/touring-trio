@@ -86,3 +86,6 @@ Reproduce with `npm test`, `npm run lint`, `npm --prefix ridgeview test`,
 Add `--times 64000,340000 --width 1920 --height 1080 --quality 6 --grid classic`
 for the reduced-quality capture. Output directories must be new. The private
 audio is local evidence, not a redistributed fixture.
+
+The subsequent [starry-night revision](touring-trio-starry-night.md) records the
+new sky and its later validation; measurements above describe the depth revision.

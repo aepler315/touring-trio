@@ -189,6 +189,8 @@ async function captureFrame(page, timeMs, args) {
       backdrop: mgr.touringRangeDraw ? { ...mgr.touringRangeDraw,
         sourceChecksum: mgr.touringBackdrop?.sourceChecksum, sourceSamples: mgr.touringBackdrop?.units.length,
         profileBytes: mgr.touringBackdrop?.units.byteLength, stripSets: mgr.strips.entries.size } : null,
+      nightSky: structuredClone(mgr.touringStarDraw || null),
+      skySecrets: structuredClone(mgr.touringMessageDraw || null),
       residency: mgr.residency?.snapshot?.() || null, quality: smw.perfLevel,
       state: { heardTimeMs: sim.heardTimeMs, worldX: sim.worldX, worldId: sim.worldId,
         actorClockMs: sim.trio?.clockMs ?? null, actorWorldX: sim.trio?.worldX ?? null,

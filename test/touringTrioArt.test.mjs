@@ -84,12 +84,12 @@ test('touring strips never adopt a geographic profile even if an async source ar
   assert.equal(manager._terrainFor('TEST'), null);
 });
 
-test('touring constellation art survives the scenery narrative and quality shedding', () => {
+test('touring leaves legacy weaver idle while its dedicated sky keeps the constellation art', () => {
   const manager = painter();
   manager.rangeNarrative = { spaceAuthority: 0 };
   manager._rangeSky = { showWeaver: false };
   manager._perf = { phenomenaFull: false, constellationsEnabled: false };
-  assert.equal(manager.optionalEffectsActive().weaver, true);
+  assert.equal(manager.optionalEffectsActive().weaver, false);
 });
 
 test('crystalline SpaceRidge restores its orbital nodes and tumbling polyhedron', () => {

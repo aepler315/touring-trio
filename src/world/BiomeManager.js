@@ -1,4 +1,6 @@
 import { CanvasBuffers } from '../render/CanvasResidency.js';
+import { createTouringStarAtlas } from './TouringStarAtlas.js';
+import { TouringSkyMessages } from './TouringSkyMessages.js';
 import { paintTouringRidge, paintTouringSnow } from './TouringRidgePainter.js';
 import { drawTouringDancingRidge } from './TouringDancingRidge.js';
 import { stormAt, drawStormSky, arrivingStorm } from './alpine/RangeStorm.js';
@@ -398,6 +400,9 @@ function starStyleRgb(style) {
 const OCEAN_WATER_BLUE = '#3ec8f5'; // vivid teal-cyan sea (ocean vibe first)
 const OCEAN_DEEP_BLUE = '#0d3a5c'; // abyssal under-tint
 const NIGHT_SKY_COLOR = '#060814'; // near-black space, slightly cool
+// Touring is an astral stage: display exposure stays nocturnal while the
+// actual celestial/weather cycle continues independently.
+const touringArtNight = night => .78 + .22 * clamp01(night);
 const SPACE_NEBULA_A = '#1a2850'; // deep indigo wash
 const SPACE_NEBULA_B = '#2a1860'; // violet space dust
 const MOON_COLOR = '#dfe6f2';
@@ -625,109 +630,115 @@ export class BiomeManager {
     this._visualHistory = new VisualMusicHistory(conductor.timeline);
     this.worldRhythm = null;
     this._starSeed = mulberry32(9001);
-    // Layered starfield generated from a real catalogue (StarCatalogue.js):
-    // luminosity function (faint stars vastly outnumber bright ones),
-    // spectral-class-weighted blackbody color, a galactic-plane density
-    // band, and sub-pixel stars that contribute partial light instead of
-    // vanishing or getting rounded up -- the "incomprehensibly distant"
-    // read the brief asked for. Generated once and cached, exactly like
-    // the silhouette strips, so the density costs nothing per frame; only
-    // twinkle (in _drawStarfield) is computed live. Bumped from a flat 96
-    // to 2800 -- still cheap because the catalogue stays 1px and the common
-    // layers are still batched into one fill per bucket.
-    // The field is generated over the full frame: every pixel that can ever
-    // be sky (valleys, saddles between peaks, the zenith) gets
-    // stars, and the mountain stack paints over the rest. A
-    // shorter catalogue left a dead band above the ridgeline that read as
-    // "the stars are a chunk in the middle of the sky."
-    const catalogue = generateCatalogue(hashSeed(`${songSeed}:starcat`), STAR_CATALOGUE_COUNT, this.w, this.h * STAR_SKY_FRAC);
-    // See StarCatalogue.perceptualStretch for why this is applied to
-    // subPixelDraw's OUTPUT below, never fed in as its input.
-    // Hero-bright layer 2 is reserved by RANK, not by an absolute magnitude
-    // cutoff -- the realistic population makes true hero-magnitude stars
-    // vanishingly rare at this sample size, so a fixed threshold could
-    // easily reserve zero. A guaranteed slice keeps the sky visually alive
-    // without touching the underlying (correctly faint-dominated) catalogue.
-    // A fixed 6 (regardless of population) read as a sparse scatter of
-    // isolated bright dots rather than "a sky full of stars" -- the cheap
-    // points that make up the rest are real (see perceptualStretch) but
-    // small and easily washed out by anything drawn over them (haze,
-    // cloud, nebula washes), so most of a genuinely full-looking sky needs
-    // to come from the reliably-visible bright tier, not the faint majority.
-    const byMag = catalogue.slice().sort((a, b) => a.mag - b.mag);
-    const heroCutMag = byMag[Math.min(byMag.length - 1, Math.floor(byMag.length * 0.08))].mag;
-    const midCutMag = byMag[Math.min(byMag.length - 1, Math.floor(byMag.length * 0.35))].mag;
-    // Every position below is cached as a FRACTION of the field it was
-    // generated over (xFrac/yFrac), not an absolute pixel -- the canvas
-    // BiomeManager actually draws into is not always this.w x this.h. The
-    // camera's off-frame pull-back (CameraDirector.zoom) widens the logical
-    // stage Renderer hands to draw() (stage.width = nominalW/zoom, plus a
-    // shake margin), so a live game frame can be meaningfully wider than
-    // the dimensions the catalogue was built against. Baking absolute pixel
-    // coordinates here meant every star, dust lane, deep-sky smudge, and
-    // planet stayed pinned to their ORIGINAL narrower span while the sky
-    // around them widened -- reading as the whole field crammed into a
-    // band down the middle instead of spread edge to edge. Storing a
-    // fraction and rescaling against the real canvas at draw time (see
-    // _drawStarfield) fixes that at every zoom level and every resize.
-    const skyH = this.h * STAR_SKY_FRAC;
-    this.stars = catalogue.map((s) => {
-      const { drawSize, drawAlpha: rawAlpha } = subPixelDraw(s.sizePx, s.brightness);
-      const drawAlpha = perceptualStretch(rawAlpha);
-      const layer = s.mag <= heroCutMag ? 2 : s.mag <= midCutMag ? 1 : 0;
-      return {
-        xFrac: s.x / this.w, yFrac: s.y / skyH, phase: s.phase,
-        size: drawSize, bright: drawAlpha, layer,
-        hue: s.hue,
-        mag: s.mag, altitude01: s.altitude01, // read by twinkleAmplitude in _drawStarfield
-        // Air path, resolved once: low stars are permanently dimmer and
-        // redder than the same star overhead (StarCatalogue.extinction01).
-        // Constant per star, so it belongs in the cache, not the frame loop.
-        ext: extinction01(s.altitude01),
-        redden: reddening01(s.altitude01),
-        parallax: STAR_PARALLAX[layer],
-        varAmp: layer > 0 && ((s.phase * 11) % 1) < 0.12 ? 0.20 : 0,
-        varHz: 0.05 + ((s.phase * 3) % 1) * 0.10,
-        companion: layer === 2 && ((s.phase * 5) % 1) < 0.28
-          ? { dx: 2.2 + ((s.phase * 9) % 1) * 3.4, dy: ((s.phase * 13) % 1 - 0.5) * 2.4 }
-          : null,
-      };
-    });
-    // The rest of the sky's furniture, all generated over the same sky
-    // region and cached alongside the stars (same fraction convention):
-    // dark nebulae that break up the milky wash, a few resolved deep-sky
-    // smudges, and the planets.
-    const toFrac = (list) => list.map((o) => ({
-      ...o, xFrac: o.x / this.w, yFrac: o.y / skyH,
-    }));
-    this.dustLanes = toFrac(generateDustLanes(hashSeed(`${songSeed}:dust`), 11, this.w, skyH))
-      .map((d) => ({ ...d, rxFrac: d.rx / this.w, ryFrac: d.ry / skyH }));
-    this.deepSky = toFrac(generateDeepSky(hashSeed(`${songSeed}:deepsky`), 16, this.w, skyH))
-      .map((o) => ({ ...o, rFrac: o.r / skyH }));
-    this.planets = toFrac(generatePlanets(hashSeed(`${songSeed}:planets`), 4, this.w, skyH));
-    for (const cluster of generateOpenClusters(hashSeed(`${songSeed}:ocluster`), this.world?.kind === 'alpine' ? 9 : 4, this.w, skyH)) {
-      for (const s of cluster.members) {
+    this.stars = []; this.dustLanes = []; this.deepSky = []; this.planets = [];
+    if (this.touringTrio) {
+      this.touringStars = createTouringStarAtlas(hashSeed(`${songSeed}:touring-stars`));
+      this.touringSkyMessages = new TouringSkyMessages(hashSeed(`${songSeed}:touring-messages`));
+    } else {
+      // Layered starfield generated from a real catalogue (StarCatalogue.js):
+      // luminosity function (faint stars vastly outnumber bright ones),
+      // spectral-class-weighted blackbody color, a galactic-plane density
+      // band, and sub-pixel stars that contribute partial light instead of
+      // vanishing or getting rounded up -- the "incomprehensibly distant"
+      // read the brief asked for. Generated once and cached, exactly like
+      // the silhouette strips, so the density costs nothing per frame; only
+      // twinkle (in _drawStarfield) is computed live. Bumped from a flat 96
+      // to 2800 -- still cheap because the catalogue stays 1px and the common
+      // layers are still batched into one fill per bucket.
+      // The field is generated over the full frame: every pixel that can ever
+      // be sky (valleys, saddles between peaks, the zenith) gets
+      // stars, and the mountain stack paints over the rest. A
+      // shorter catalogue left a dead band above the ridgeline that read as
+      // "the stars are a chunk in the middle of the sky."
+      const catalogue = generateCatalogue(hashSeed(`${songSeed}:starcat`), STAR_CATALOGUE_COUNT, this.w, this.h * STAR_SKY_FRAC);
+      // See StarCatalogue.perceptualStretch for why this is applied to
+      // subPixelDraw's OUTPUT below, never fed in as its input.
+      // Hero-bright layer 2 is reserved by RANK, not by an absolute magnitude
+      // cutoff -- the realistic population makes true hero-magnitude stars
+      // vanishingly rare at this sample size, so a fixed threshold could
+      // easily reserve zero. A guaranteed slice keeps the sky visually alive
+      // without touching the underlying (correctly faint-dominated) catalogue.
+      // A fixed 6 (regardless of population) read as a sparse scatter of
+      // isolated bright dots rather than "a sky full of stars" -- the cheap
+      // points that make up the rest are real (see perceptualStretch) but
+      // small and easily washed out by anything drawn over them (haze,
+      // cloud, nebula washes), so most of a genuinely full-looking sky needs
+      // to come from the reliably-visible bright tier, not the faint majority.
+      const byMag = catalogue.slice().sort((a, b) => a.mag - b.mag);
+      const heroCutMag = byMag[Math.min(byMag.length - 1, Math.floor(byMag.length * 0.08))].mag;
+      const midCutMag = byMag[Math.min(byMag.length - 1, Math.floor(byMag.length * 0.35))].mag;
+      // Every position below is cached as a FRACTION of the field it was
+      // generated over (xFrac/yFrac), not an absolute pixel -- the canvas
+      // BiomeManager actually draws into is not always this.w x this.h. The
+      // camera's off-frame pull-back (CameraDirector.zoom) widens the logical
+      // stage Renderer hands to draw() (stage.width = nominalW/zoom, plus a
+      // shake margin), so a live game frame can be meaningfully wider than
+      // the dimensions the catalogue was built against. Baking absolute pixel
+      // coordinates here meant every star, dust lane, deep-sky smudge, and
+      // planet stayed pinned to their ORIGINAL narrower span while the sky
+      // around them widened -- reading as the whole field crammed into a
+      // band down the middle instead of spread edge to edge. Storing a
+      // fraction and rescaling against the real canvas at draw time (see
+      // _drawStarfield) fixes that at every zoom level and every resize.
+      const skyH = this.h * STAR_SKY_FRAC;
+      this.stars = catalogue.map((s) => {
         const { drawSize, drawAlpha: rawAlpha } = subPixelDraw(s.sizePx, s.brightness);
-        this.stars.push({
+        const drawAlpha = perceptualStretch(rawAlpha);
+        const layer = s.mag <= heroCutMag ? 2 : s.mag <= midCutMag ? 1 : 0;
+        return {
           xFrac: s.x / this.w, yFrac: s.y / skyH, phase: s.phase,
-          size: drawSize, bright: perceptualStretch(rawAlpha), layer: 1,
-          hue: s.hue, mag: s.mag, altitude01: s.altitude01,
-          ext: extinction01(s.altitude01), redden: reddening01(s.altitude01),
-          parallax: STAR_PARALLAX[1] * 0.85,
-          varAmp: 0, varHz: 0.08, companion: null,
-        });
+          size: drawSize, bright: drawAlpha, layer,
+          hue: s.hue,
+          mag: s.mag, altitude01: s.altitude01, // read by twinkleAmplitude in _drawStarfield
+          // Air path, resolved once: low stars are permanently dimmer and
+          // redder than the same star overhead (StarCatalogue.extinction01).
+          // Constant per star, so it belongs in the cache, not the frame loop.
+          ext: extinction01(s.altitude01),
+          redden: reddening01(s.altitude01),
+          parallax: STAR_PARALLAX[layer],
+          varAmp: layer > 0 && ((s.phase * 11) % 1) < 0.12 ? 0.20 : 0,
+          varHz: 0.05 + ((s.phase * 3) % 1) * 0.10,
+          companion: layer === 2 && ((s.phase * 5) % 1) < 0.28
+            ? { dx: 2.2 + ((s.phase * 9) % 1) * 3.4, dy: ((s.phase * 13) % 1 - 0.5) * 2.4 }
+            : null,
+        };
+      });
+      // The rest of the sky's furniture, all generated over the same sky
+      // region and cached alongside the stars (same fraction convention):
+      // dark nebulae that break up the milky wash, a few resolved deep-sky
+      // smudges, and the planets.
+      const toFrac = (list) => list.map((o) => ({
+        ...o, xFrac: o.x / this.w, yFrac: o.y / skyH,
+      }));
+      this.dustLanes = toFrac(generateDustLanes(hashSeed(`${songSeed}:dust`), 11, this.w, skyH))
+        .map((d) => ({ ...d, rxFrac: d.rx / this.w, ryFrac: d.ry / skyH }));
+      this.deepSky = toFrac(generateDeepSky(hashSeed(`${songSeed}:deepsky`), 16, this.w, skyH))
+        .map((o) => ({ ...o, rFrac: o.r / skyH }));
+      this.planets = toFrac(generatePlanets(hashSeed(`${songSeed}:planets`), 4, this.w, skyH));
+      for (const cluster of generateOpenClusters(hashSeed(`${songSeed}:ocluster`), this.world?.kind === 'alpine' ? 9 : 4, this.w, skyH)) {
+        for (const s of cluster.members) {
+          const { drawSize, drawAlpha: rawAlpha } = subPixelDraw(s.sizePx, s.brightness);
+          this.stars.push({
+            xFrac: s.x / this.w, yFrac: s.y / skyH, phase: s.phase,
+            size: drawSize, bright: perceptualStretch(rawAlpha), layer: 1,
+            hue: s.hue, mag: s.mag, altitude01: s.altitude01,
+            ext: extinction01(s.altitude01), redden: reddening01(s.altitude01),
+            parallax: STAR_PARALLAX[1] * 0.85,
+            varAmp: 0, varHz: 0.08, companion: null,
+          });
+        }
       }
-    }
-    if (this.world?.kind === 'alpine') {
-      for (const s of generateGalacticGranules(hashSeed(`${songSeed}:galactic`), 800, this.w, skyH)) {
-        const { drawAlpha } = subPixelDraw(s.sizePx, s.brightness);
-        const altitude01 = 1 - s.y / skyH;
-        this.stars.push({
-          xFrac: s.x / this.w, yFrac: s.y / skyH, phase: s.phase,
-          size: 1, bright: drawAlpha, layer: 0, hue: s.hue,
-          altitude01, ext: extinction01(altitude01), redden: reddening01(altitude01),
-          varAmp: 0, companion: null,
-        });
+      if (this.world?.kind === 'alpine') {
+        for (const s of generateGalacticGranules(hashSeed(`${songSeed}:galactic`), 800, this.w, skyH)) {
+          const { drawAlpha } = subPixelDraw(s.sizePx, s.brightness);
+          const altitude01 = 1 - s.y / skyH;
+          this.stars.push({
+            xFrac: s.x / this.w, yFrac: s.y / skyH, phase: s.phase,
+            size: 1, bright: drawAlpha, layer: 0, hue: s.hue,
+            altitude01, ext: extinction01(altitude01), redden: reddening01(altitude01),
+            varAmp: 0, companion: null,
+          });
+        }
       }
     }
     this._glitchTimer = 2 + this._starSeed() * 3;
@@ -978,7 +989,7 @@ export class BiomeManager {
         this.swarm.kick(evt.vel);
         this.ribbon.kick();
         this.rd?.onKick();
-        this.weaver.onKick(evt.vel, evt.tMs);
+        if (!this.touringTrio) this.weaver.onKick(evt.vel, evt.tMs);
         // Heavy kicks strike lightning, but only while a storm is blowing.
         const active = this.currentBlend ? this._profile(this.currentBlend.t > 0.5 ? this.currentBlend.to : this.currentBlend.from) : null;
         if (active && active.fx === 'lightning') this.lightning.maybeTrigger(evt.tMs, evt.vel, this.w, this.groundY);
@@ -990,7 +1001,7 @@ export class BiomeManager {
         }
         this._lastKickMs = evt.tMs;
       }),
-      conductor.on(Role.MELODY, (evt) => { this.weaver.onMelody(evt); }),
+      conductor.on(Role.MELODY, (evt) => { if (!this.touringTrio) this.weaver.onMelody(evt); }),
     ];
   }
 
@@ -3078,7 +3089,7 @@ export class BiomeManager {
       const authority = n ? .15 + .85 * n.spaceAuthority : 1;
       // Worn as an aurora: the musical skyline, given a natural body.
       if (this._pass('space-ridge')) {
-        if (this.touringTrio) this.spaceRidge.drawCrystalline(ctx, canvas, spaceCol, this.tSec);
+        if (this.touringTrio) this.spaceRidge.drawCrystalline(ctx, canvas, spaceCol, this.tSec, .7 - .32 * touringArtNight(dn.night));
         else this.spaceRidge.drawAurora(ctx, canvas, spaceCol, this.tSec, {
           presentation: authority, night01: dn.night || 0 });
       }
@@ -3118,8 +3129,7 @@ export class BiomeManager {
     const nightAlphaMul = (1 + 1.2 * dn.night) * Math.max(0.55, skyA) * dayBoost;
     // The weaver is far lighter than the rest of the phenomena layer -- it
     // must NOT drop out with them (rung 5) or The Range's sky goes dark.
-    const constellationsOn = this.touringTrio
-      ? identityAllows(this.world, 'constellations') : constellationsAllowed(this.world, this._perf);
+    const constellationsOn = !this.touringTrio && constellationsAllowed(this.world, this._perf);
     if (!this.rangeNarrative && this._pass('weaver') && constellationsOn && skyA > 0.02 && (!this._rangeSky || this._rangeSky.showWeaver)) {
       const live = this._rangePresentation?.liveWeaver ?? 1;
       const retained = this._rangePresentation?.retainedWeaver ?? 1;
@@ -4048,7 +4058,7 @@ export class BiomeManager {
     const dials = styleDials(this.visualStyle);
     const g = ctx.createLinearGradient(0, 0, 0, canvas.height);
     // Night + rendered both pull toward deep space so stars/ocean have a stage.
-    const nightPull = 0.62 * night + (astronomical && dials.spaceWash ? 0.14 : 0);
+    const nightPull = (this.touringTrio ? .94 * touringArtNight(night) : .62 * night) + (astronomical && dials.spaceWash ? 0.14 : 0);
     // Variable stop count (SongDNA.harmonicComplexity, via PaletteSynth's
     // skyStops): a harmonically richer song gets a subtler, more banded sky
     // gradient instead of the flat 3-stop default. Only takes effect when
@@ -4177,6 +4187,20 @@ export class BiomeManager {
   /** Layered starfield: ambient by day, rich at night / starTwinkle biomes. */
   _drawStarfield(ctx, canvas, A, B, t, night = 0, { atmosphere = true } = {}) {
     if (!identityAllows(this.world, 'astronomy')) return;
+    if (this.touringTrio) {
+      this.touringStars ||= createTouringStarAtlas(hashSeed(`${this.songSeed}:touring-stars`));
+      this.touringSkyMessages ||= new TouringSkyMessages(hashSeed(`${this.songSeed}:touring-messages`));
+      const options = { timeMs: this.tSec * 1000, night: touringArtNight(night), opacity: this.openingGain ?? 1,
+        worldX: this._danceWorldX || 0, quality: this._perf?.level ?? 0 };
+      this.touringStarDraw = { ...this.touringStars.draw(ctx, canvas, options),
+        cycleNight: night, artNight: options.night, timeMs: options.timeMs };
+      if (identityAllows(this.world, 'constellations')) {
+        this.touringMessageDraw = this.touringSkyMessages.draw(ctx, canvas, {
+          ...options, melody: this._eqSmoothed?.[4] || 0,
+        });
+      }
+      return;
+    }
     const dials = styleDials(this.visualStyle);
     const showStars = A.fx === 'starTwinkle' || B.fx === 'starTwinkle';
     const twinkleBlend = showStars
@@ -5165,8 +5189,7 @@ export class BiomeManager {
       spaceRidge: alpine,
       lightRig: alpine && drawn,
       lightning: alpine,
-      weaver: this.touringTrio ? identityAllows(this.world, 'constellations')
-        : constellationsAllowed(this.world, this._perf) && !this.rangeNarrative,
+      weaver: !this.touringTrio && constellationsAllowed(this.world, this._perf) && !this.rangeNarrative,
       meteors: phenomenaFull && identityAllows(this.world, 'meteors'),
     };
   }

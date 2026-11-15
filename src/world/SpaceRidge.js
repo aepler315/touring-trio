@@ -292,7 +292,7 @@ export class SpaceRidge {
     return { pts, y0, maxH };
   }
 
-  drawCrystalline(ctx, canvas, color, tSec) {
+  drawCrystalline(ctx, canvas, color, tSec, opacity = 1) {
     const { pts, y0, maxH } = this._crystallineSamples(canvas);
 
     const flashSet = this._flashLevels(tSec);
@@ -308,7 +308,7 @@ export class SpaceRidge {
     ];
     for (const layer of depthLayers) {
       ctx.strokeStyle = color;
-      ctx.globalAlpha = layer.alpha;
+      ctx.globalAlpha = layer.alpha * opacity;
       ctx.lineWidth = layer.lw;
       ctx.beginPath();
       for (let i = 0; i < pts.length; i++) {
@@ -321,7 +321,7 @@ export class SpaceRidge {
 
     // Vast mirrored ghost above — inverted cosmos echo, not a hairline.
     ctx.strokeStyle = color;
-    ctx.globalAlpha = 0.035;
+    ctx.globalAlpha = .035 * opacity;
     ctx.lineWidth = 5;
     ctx.beginPath();
     pts.forEach((p, i) => {
@@ -347,7 +347,7 @@ export class SpaceRidge {
       const dm = (a.depthMul + b.depthMul) / 2;
       for (const [lw, base] of [[14, 0.065], [6, 0.09], [2.2, 0.14]]) {
         ctx.strokeStyle = color;
-        ctx.globalAlpha = (base + 0.35 * flash) * dm;
+        ctx.globalAlpha = (base + 0.35 * flash) * dm * opacity;
         ctx.lineWidth = lw * dm;
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
@@ -364,11 +364,11 @@ export class SpaceRidge {
       const n = this.nodes[p.i];
       const dm = p.depthMul;
       ctx.fillStyle = color;
-      ctx.globalAlpha = 0.09 * dm;
+      ctx.globalAlpha = .09 * dm * opacity;
       ctx.beginPath();
       ctx.arc(p.x, p.y, (9 + 5 * n.level) * dm, 0, Math.PI * 2);
       ctx.fill();
-      ctx.globalAlpha = (0.28 + 0.3 * n.level) * dm;
+      ctx.globalAlpha = (0.28 + 0.3 * n.level) * dm * opacity;
       ctx.beginPath();
       ctx.arc(p.x, p.y, 3.2 * dm, 0, Math.PI * 2);
       ctx.fill();
@@ -381,7 +381,7 @@ export class SpaceRidge {
     const icoScale = Math.max(36, canvas.height * 0.055) * (1 + 0.15 * this._zGlobal);
     const wf = projectWireframe(ICO_VERTS, ICO_EDGES, this._rotX, this._rotY, icoScale);
     ctx.strokeStyle = color;
-    ctx.globalAlpha = 0.055;
+    ctx.globalAlpha = .055 * opacity;
     ctx.lineWidth = 1.4;
     ctx.beginPath();
     for (const [i, j] of wf.edges) {
