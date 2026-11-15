@@ -60,31 +60,71 @@ export function rangeGeometry(range, timeMs, durationMs, { width, height }) {
   return { pts, bottomY, reliefPx, pan, yAt };
 }
 
-export function drawTouringRange(ctx, viewport, range, { timeMs, durationMs, airColor = '#718c9c', baseColor = '#5e7383', quality = 0 }) {
+export function drawTouringRange(ctx, viewport, range, {
+  timeMs, durationMs, airColor = '#bdccd3', baseColor = '#747d7c', quality = 0, night01 = 0, lightX = .75,
+}) {
   const geom = rangeGeometry(range, timeMs, durationMs, viewport);
   const { pts, bottomY, pan, yAt } = geom;
-  const base = hexLerp(baseColor, airColor, .3);
-  ctx.save();
-  try {
-    ctx.globalCompositeOperation = 'source-over';
+  const night = Number.isFinite(night01) ? Math.max(0, Math.min(1, night01)) : 0;
+  const base = hexLerp(baseColor, airColor, .10);
+  const lit = hexLerp('#b3b3a5', '#718ba1', night * .70);
+  const shade = hexLerp('#394f61', '#20394f', night * .7);
+  const snow = hexLerp('#eef0e7', '#9ebbd5', night * .7);
+  const snowShade = hexLerp('#93adc9', '#58799c', night * .7);
+  const keyX = Number.isFinite(lightX) ? Math.max(0, Math.min(1, lightX)) : .75;
+  const stride = quality >= 4 ? 72 : 12;
+  const xAt = station => (station - pan.start) / pan.span * viewport.width;
+  const paint = () => {
     ctx.beginPath(); ctx.moveTo(0, bottomY);
     for (const p of pts) ctx.lineTo(p.x, p.y);
     ctx.lineTo(viewport.width, bottomY); ctx.closePath();
     ctx.fillStyle = base; ctx.fill(); ctx.clip();
-    // Facets are artwork anchored in source station space. They travel with
-    // the mountain instead of crawling across it or inventing new peaks.
-    const stride = quality >= 4 ? 72 : 36;
-    const xAt = station => (station - pan.start) / pan.span * viewport.width;
+    // Source-space facets and snow gullies move with the measured crest.
+    // Material artwork is not a claim of measured slope/aspect or snow cover.
     for (let station = Math.floor(pan.start / stride) * stride; station <= pan.end; station += stride) {
-      const x = xAt(station), nextX = xAt(station + stride);
-      ctx.beginPath(); ctx.moveTo(x, yAt(station));
-      ctx.lineTo(nextX, yAt(station + stride)); ctx.lineTo(x + (nextX - x) * .55, bottomY); ctx.closePath();
-      ctx.fillStyle = hexLerp(base, station / stride % 2 === 0 ? '#d0dfe5' : '#1e3444', .12);
-      ctx.fill();
+      // Quality shedding skips source-space facets; it must not stretch a
+      // snow patch across unrelated summits or invent broad horizontal ledges.
+      const next = station + 12;
+      const x = xAt(station), nx = xAt(next), y = yAt(station), ny = yAt(next);
+      const center = (x + nx) / 2;
+      const facing = Math.max(0, Math.min(1, .5 + (ny - y) / Math.max(1, nx - x) * (2 * keyX - 1)));
+      const downhill = Math.sign(ny - y) || 1;
+      const run = (nx - x) * 1.4 + (bottomY - (y + ny) / 2) * .42;
+      const footX = center + downhill * run;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(nx, ny);
+      ctx.lineTo(footX + (nx - x) * .65, bottomY);
+      ctx.lineTo(footX - (nx - x) * .65, bottomY); ctx.closePath();
+      ctx.fillStyle = hexLerp(shade, lit, facing); ctx.fill();
+      // Broken, altitude-limited snow rather than a translucent white wash.
+      const snowFloor = bottomY - geom.reliefPx * .36;
+      if (Math.min(y, ny) < snowFloor) {
+        const edgeY = Math.min(snowFloor, Math.max(y, ny) + geom.reliefPx * .23);
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(nx, ny);
+        const snowRun = downhill * run * .25;
+        ctx.lineTo(nx + snowRun - (nx - x) * .18, Math.max(ny, edgeY - geom.reliefPx * .10));
+        ctx.lineTo(center + snowRun, Math.max((y + ny) / 2, edgeY));
+        ctx.lineTo(x + snowRun + (nx - x) * .20, Math.max(y, edgeY - geom.reliefPx * .15));
+        ctx.closePath(); ctx.fillStyle = hexLerp(snowShade, snow, facing); ctx.fill();
+      }
     }
-    const shadow = ctx.createLinearGradient(0, bottomY - geom.reliefPx, 0, bottomY);
-    shadow.addColorStop(0, 'rgba(5,14,25,0)'); shadow.addColorStop(1, 'rgba(5,14,25,.48)');
-    ctx.fillStyle = shadow; ctx.fillRect(0, bottomY - geom.reliefPx - viewport.height * .04, viewport.width, geom.reliefPx + viewport.height * .04);
+    const foothill = ctx.createLinearGradient(0, bottomY - geom.reliefPx * .5, 0, bottomY);
+    foothill.addColorStop(0, 'rgba(30,54,42,0)');
+    foothill.addColorStop(1, `rgba(24,49,40,${.52 - .12 * night})`);
+    ctx.fillStyle = foothill;
+    ctx.fillRect(0, bottomY - geom.reliefPx * .5, viewport.width, geom.reliefPx * .5);
+  };
+  ctx.save();
+  try {
+    ctx.globalCompositeOperation = 'source-over';
+    // Repaint the same finite skyline inverted into the lake: no texture,
+    // readback, panorama bitmap or additional GPU allocation.
+    ctx.save();
+    try {
+      ctx.translate(0, bottomY * 2); ctx.scale(1, -1);
+      ctx.globalAlpha *= .30;
+      paint();
+    } finally { ctx.restore(); }
+    paint();
   } finally { ctx.restore(); }
   return { id: range.id, timeMs, startM: pan.start * range.spacingM,
     endM: pan.end * range.spacingM, reliefPx: geom.reliefPx, samples: pts.length };
