@@ -20,6 +20,7 @@ import { BiomeManager } from '../world/BiomeManager.js';
 import { getWorld, resolveWorldId } from '../world/Worlds.js';
 import { FractureEngine } from '../world/FractureEngine.js';
 import { GroundField } from '../world/GroundField.js';
+import { TouringGroundField } from '../world/TouringGroundField.js';
 import { PerfGovernor } from '../render/PerfGovernor.js';
 import { HighlightReel, highlightCandidatesFor } from '../render/HighlightReel.js';
 import { hashSeed } from '../utils/math.js';
@@ -135,7 +136,7 @@ export class Simulation {
     // are an opening analysis's, which stop short of the end (SongFinale.js).
     const partialAnalysis = analyzedThroughMs != null && analyzedThroughMs < (conductor.durationMs || 0) - 1;
     this.coda = new CodaDirector(conductor.durationMs || 0, partialAnalysis ? null : energyCurves);
-    this.groundField = new GroundField(this.stageAnchor.groundY, {
+    this.groundField = new (this.touringTrio ? TouringGroundField : GroundField)(this.stageAnchor.groundY, {
       conductor, durationMs: conductor.durationMs, songSeed,
     });
 

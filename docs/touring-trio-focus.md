@@ -76,3 +76,6 @@ FPS or whole-browser memory measurements. No physical Android device was tested.
 - Deployment target remains the existing Touring Trio static site in Ashton's
   workspace. Midio Pixel's remote HEAD remains
   `34b307836b9ab2eb7e11c326b008803d3d670606`; no changes were pushed to that repository.
+
+The subsequent [ground motion correction](touring-trio-ground-motion.md) replaces
+the stepped support with a shared continuous curve and stable presentation base.

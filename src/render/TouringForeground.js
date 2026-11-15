@@ -4,11 +4,14 @@ import { drawTouringWaterReflection } from './TouringWaterReflection.js';
 // Paint directly into the final fit: no extra full-frame buffer or GPU scene.
 export const TOURING_SUPPORT_FRAC = .84;
 
-export function drawTouringForeground(ctx, fit, sim, cast, particleMul = 1) {
+export function drawTouringForeground(ctx, fit, sim, cast, particleMul = 1, presentation = null) {
   if (!sim?.touringTrio || !sim.trio) return false;
   const w = sim.stageW || 1280, h = sim.stageH || 720;
   const sx = fit.width / w, sy = fit.height / h;
-  const offset = h * TOURING_SUPPORT_FRAC - sim.stageAnchor.groundY;
+  const baseGroundY = sim.groundField?.baseGroundY ?? sim.trio.ground?.baseGroundY ?? sim.stageAnchor.groundY;
+  const offset = h * TOURING_SUPPORT_FRAC - baseGroundY;
+  const worldX = Number.isFinite(presentation?.worldX) ? presentation.worldX
+    : sim.trio.worldX ?? sim.lerpState?.(1).worldX ?? 0;
   if (sim.biomes) {
     const range = sim.biomes.touringRangeDraw;
     const sky = sim.biomes.rangeSkyLayer;
@@ -32,34 +35,45 @@ export function drawTouringForeground(ctx, fit, sim, cast, particleMul = 1) {
     shade.addColorStop(1, 'rgba(4,10,24,.55)');
     ctx.fillStyle = shade; ctx.fillRect(0, 0, w, h);
     ctx.setTransform(sx, 0, 0, sy, fit.x, fit.y + offset * sy);
-    paintStage(ctx, sim, w, h - offset);
-    cast.draw(ctx, sim, particleMul);
+    paintStage(ctx, sim, w, h - offset, worldX);
+    cast.draw(ctx, sim, particleMul, { worldX });
     return true;
   } finally { ctx.restore(); }
 }
 
-export function touringStageContour(trio, left, right) {
-  const points = [{ x: left, y: trio.groundAt(left) }];
+function groundAt(trio, screenX, worldX) {
+  if (trio.ground?.heightAt) return trio.ground.heightAt(worldX + screenX - trio.originX);
+  return trio.groundAt(screenX + worldX - (trio.worldX ?? worldX));
+}
+
+export function touringStageContour(trio, left, right, worldX = trio.worldX ?? 0) {
+  // The physical Touring curve supplies its own exact linear knots. Using
+  // this frame's travel coordinate keeps its silhouette and the mesh aligned
+  // between simulation ticks, including captures at another output size.
+  if (trio.ground?.supportPoints) {
+    return trio.ground.supportPoints(left + worldX - trio.originX, right + worldX - trio.originX)
+      .map(p => ({ x: p.x - worldX + trio.originX, y: p.y }));
+  }
+  const points = [{ x: left, y: groundAt(trio, left, worldX) }];
   // GroundField is piecewise constant. Retain both sides of each real
   // boundary: a sloped render-only approximation would invent a new floor.
   for (const slice of trio.ground?.slices || []) {
-    const x = slice.worldXStart - trio.worldX + trio.originX;
+    const x = slice.worldXStart - worldX + trio.originX;
     if (x <= left || x >= right) continue;
     const y = Number.isFinite(slice.offset) && Number.isFinite(trio.ground.baseGroundY)
-      ? trio.ground.baseGroundY + slice.offset : trio.groundAt(x + 1e-7);
+      ? trio.ground.baseGroundY + slice.offset : groundAt(trio, x + 1e-7, worldX);
     points.push({ x, y: points.at(-1).y }, { x, y });
   }
-  points.push({ x: right, y: trio.groundAt(right) });
+  points.push({ x: right, y: groundAt(trio, right, worldX) });
   return points;
 }
 
-function paintStage(ctx, sim, w, bottom) {
+function paintStage(ctx, sim, w, bottom, worldX) {
   const step = 48;
-  const worldX = sim.trio.worldX ?? sim.lerpState(1).worldX;
   const phase = ((worldX % step) + step) % step;
-  const surface = x => sim.trio.groundAt(x);
+  const surface = x => groundAt(sim.trio, x, worldX);
   const left = -step - phase, right = w + step;
-  const contour = touringStageContour(sim.trio, left, right);
+  const contour = touringStageContour(sim.trio, left, right, worldX);
   const trace = (depth = 0) => {
     for (let i = 0; i < contour.length; i++) {
       const p = contour[i], y = p.y + (bottom - p.y) * depth;

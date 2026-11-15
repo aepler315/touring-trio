@@ -146,7 +146,8 @@ async function captureFrame(page, timeMs, args) {
     if (cast) cast.draw = function (context, ...parameters) {
       const m = context.getTransform();
       actorView = { matrix: [m.a, m.b, m.c, m.d, m.e, m.f], width: context.canvas.width,
-        alpha: context.globalAlpha, composite: context.globalCompositeOperation };
+        alpha: context.globalAlpha, composite: context.globalCompositeOperation,
+        presentation: parameters[2] ? { ...parameters[2] } : null };
       return originalCastDraw.call(this, context, ...parameters);
     };
     const before = performance.now();
@@ -180,7 +181,7 @@ async function captureFrame(page, timeMs, args) {
       actorCtx.setTransform(...actorView.matrix.map(value => value * scale));
       actorCtx.globalAlpha = actorView.alpha; actorCtx.globalCompositeOperation = actorView.composite;
       const savedCount = cast.drawCount, savedDraw = cast.lastDraw;
-      try { cast.draw(actorCtx, sim, 1); }
+      try { cast.draw(actorCtx, sim, 1, actorView.presentation); }
       finally { cast.drawCount = savedCount; cast.lastDraw = savedDraw; }
       actorPngData = isolated.toDataURL('image/png').split(',')[1];
     }

@@ -232,8 +232,9 @@ export class PresentingRenderer {
     const prepare = crestOverlay && typeof range.prepareCrestGrid === 'function' ? (args) => range.prepareCrestGrid(args) : null;
     const result = this.output.finishFrame({ background, water, effects, prepare, crest, shore, terrain });
     if (growth && result?.presented) this._lastGrowthRung = Math.max(0, this._growthPlan.grids.indexOf(this.output.grid));
+    const trioPresentation = trioForeground ? { worldX: sim.lerpState(alpha).worldX } : null;
     const foreground = trioForeground
-      ? (ctx, fit) => drawTouringForeground(ctx, fit, sim, scene.trioCast, sim.perf?.particleMul ?? 1) : null;
+      ? (ctx, fit) => drawTouringForeground(ctx, fit, sim, scene.trioCast, sim.perf?.particleMul ?? 1, trioPresentation) : null;
     const post = (postEffects || foreground) ? (ctx, fit) => {
       if (foreground) foreground(ctx, fit);
       if (postEffects) scene.drawDeferredPostEffects(ctx, fit);

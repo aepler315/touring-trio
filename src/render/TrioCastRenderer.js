@@ -25,10 +25,15 @@ export class TrioCastRenderer {
     this.lastDraw = null;
   }
 
-  draw(ctx, sim, particleMul = 1) {
+  draw(ctx, sim, particleMul = 1, presentation = null) {
     if (!sim.trio) return false;
     const trio = sim.trio, m = trio.midio, b = trio.broshi, f = trio.midasus;
     const pose = trio.pose();
+    const projected = sim.touringTrio && Number.isFinite(presentation?.worldX);
+    if (projected) pose.worldX = presentation.worldX;
+    const supportAt = x => trio.ground.heightAt(pose.worldX + x - trio.originX);
+    const midioShift = projected ? supportAt(m.screenX) - m.groundY : 0;
+    const broshiShift = projected ? supportAt(b.renderX) - b.groundY : 0;
     const perf = sim.perf || null;
     const biomes = sim.biomes || null;
     const light = (biomes && (biomes._groundLight || biomes.light)) || null;
@@ -51,18 +56,30 @@ export class TrioCastRenderer {
     }
     const shadows = !perf || perf.contactShadowsEnabled;
     const shadowStrength = light ? light.intensity : 1;
-    if (shadows && b.burrow.depth <= 0.02) {
-      this._drawContactShadow(ctx, contactShadow(b.renderX, b.groundY, b.hopY, b.shadowWidthPx, light, shadowStrength));
-    }
-    b.draw(ctx, pose, broshiLights, 1);
-    if (shadows) this._drawContactShadow(ctx, contactShadow(m.screenX, m.groundY, m.y, m.halfWidth * 2, light, shadowStrength));
+    // Reproject each grounded body onto the same support the foreground
+    // samples between fixed ticks. The simulation pose remains untouched;
+    // a render-only ground interpolation must never leave a body floating.
+    ctx.save();
+    try {
+      if (broshiShift) ctx.translate(0, broshiShift);
+      if (shadows && b.burrow.depth <= 0.02) {
+        this._drawContactShadow(ctx, contactShadow(b.renderX, b.groundY, b.hopY, b.shadowWidthPx, light, shadowStrength));
+      }
+      b.draw(ctx, pose, broshiLights, 1);
+    } finally { ctx.restore(); }
     const beat = sim.songBeat.snapshotAt(sim.heardTimeMs);
     // trio.gaze: what his wandering has him looking at (TrioWander).
-    this._drawMidio(ctx, pose, trio.performer, trio.clockMs / 1000, 0, null, MIDIO_IDENTITY_HUE, trio.ensemble, midioLights, 1, trio.gaze,
-      beat.freeTime ? null : beat.phase01);
+    ctx.save();
+    try {
+      if (midioShift) ctx.translate(0, midioShift);
+      if (shadows) this._drawContactShadow(ctx, contactShadow(m.screenX, m.groundY, m.y, m.halfWidth * 2, light, shadowStrength));
+      this._drawMidio(ctx, pose, trio.performer, trio.clockMs / 1000, 0, null, MIDIO_IDENTITY_HUE, trio.ensemble, midioLights, 1, trio.gaze,
+        beat.freeTime ? null : beat.phase01);
+    } finally { ctx.restore(); }
     // Away on a voyage she is drawn by the deep sky, not here.
     if (shadows && f.voyage.depth <= 0) {
-      this._drawContactShadow(ctx, contactShadow(f.p.x, f.yFloor, f.yFloor - f.p.y, f.shadowWidthPx, light, shadowStrength));
+      const floor = projected ? supportAt(f.p.x) : f.yFloor;
+      this._drawContactShadow(ctx, contactShadow(f.p.x, floor, floor - f.p.y, f.shadowWidthPx, light, shadowStrength));
     }
     f.draw(ctx, particleMul, midasusLights);
     this.drawCount++;
