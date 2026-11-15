@@ -55,6 +55,7 @@ export class Simulation {
     worldId = null,
     terrainProfiles = null,
     songTerrain = null,
+    touringBackdrop = null,
     residency = null,
     chapterState = null,
     rangeListening = true,
@@ -156,6 +157,7 @@ export class Simulation {
       conductorSchedule: conductorCues ? conductorCues.scheduleCues : null,
       worldId: this.worldId,
       touringTrio: this.touringTrio,
+      touringBackdrop,
 
       terrainProfiles: !this.touringTrio && getWorld(this.worldId)?.realBiomes
         ? (terrainProfiles || bundledTerrainProfiles()) : null,

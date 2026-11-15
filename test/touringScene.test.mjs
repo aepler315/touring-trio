@@ -12,10 +12,12 @@ test('Touring Trio is the default with a visible reload setting', () => {
   assert.equal(touringSceneEnabled(), true);
 });
 
-test('procedural mode skips every geographic allocation and request', async () => {
+test('touring preparation loads a skyline without preparing the geographic terrain scene', async () => {
   let calls = 0;
   const loader = async () => { calls++; return { geographic: true }; };
-  assert.equal(await prepareTouringTerrain(loader, true), null);
+  const backdrop = { id: 'tetons' };
+  assert.deepEqual(await prepareTouringTerrain(loader, true, async () => backdrop), { touringBackdrop: backdrop, allLoaded: true });
+  assert.equal(await prepareTouringTerrain(loader, true, async () => { throw Error('denied'); }), null);
   assert.equal(calls, 0);
   assert.deepEqual(await prepareTouringTerrain(loader, false), { geographic: true });
   assert.equal(calls, 1);

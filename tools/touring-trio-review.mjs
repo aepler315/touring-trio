@@ -68,6 +68,8 @@ export function reviewProblems(run) {
     if (run.mode === 'target') {
       for (const name of ['midio', 'midasus', 'broshi']) if (!frame.actors?.[name]) problems.push(`missing ${name} draw at ${at}`);
       if (frame.terrainProfiles || frame.songTerrain) problems.push(`real terrain profiles instantiated at ${at}`);
+      if (frame.backdrop?.id !== 'tetons') problems.push(`missing real Teton backdrop at ${at}`);
+      if (frame.backdrop?.stripSets) problems.push(`unused mountain strip bitmaps at ${at}`);
     }
     const r = frame.residency;
     if (r && (r.overcommits || r.liveBytes + r.pendingBytes > r.budgetBytes)) problems.push(`graphics overcommit at ${at}`);
@@ -184,6 +186,9 @@ async function captureFrame(page, timeMs, args) {
     }
     return { timeMs, actualTimeMs: clock.timeMs, redrawWallMs, operations, actors,
       terrainProfiles: Object.keys(mgr.terrainProfiles || {}).length, songTerrain: !!mgr.songTerrain,
+      backdrop: mgr.touringRangeDraw ? { ...mgr.touringRangeDraw,
+        sourceChecksum: mgr.touringBackdrop?.sourceChecksum, sourceSamples: mgr.touringBackdrop?.units.length,
+        profileBytes: mgr.touringBackdrop?.units.byteLength, stripSets: mgr.strips.entries.size } : null,
       residency: mgr.residency?.snapshot?.() || null, quality: smw.perfLevel,
       state: { heardTimeMs: sim.heardTimeMs, worldX: sim.worldX, worldId: sim.worldId,
         actorClockMs: sim.trio?.clockMs ?? null, actorWorldX: sim.trio?.worldX ?? null,
@@ -210,7 +215,7 @@ async function reviewSource(browser, source, mode, args, out, installCounters) {
   const snapshot = await snapshotSource(source);
   const server = await serveSnapshot(snapshot);
   const run = { mode, source: path.resolve(source), sourceDigest: snapshot.digest,
-    terrainRequests: [], externalRequests: [], errors: [], frames: [], seekChecks: [],
+    terrainRequests: [], skylineRequests: [], externalRequests: [], errors: [], frames: [], seekChecks: [],
     scope: 'Fixed export clock; operation counts and accounted graphics bytes. Redraw wall times include host rasterization and are not live FPS or GPU timings.' };
   let context;
   try {
@@ -225,7 +230,8 @@ async function reviewSource(browser, source, mode, args, out, installCounters) {
     const origin = new URL(server.url).origin;
     await context.route('**/*', route => {
       const url = new URL(route.request().url());
-      if (isTerrainPayload(url.href)) run.terrainRequests.push(url.pathname);
+      if (mode === 'target' && url.pathname === '/src/world/terrain/ranges/tetons.js') run.skylineRequests.push(url.pathname);
+      else if (isTerrainPayload(url.href)) run.terrainRequests.push(url.pathname);
       if (url.origin === origin || ['data:', 'blob:'].includes(url.protocol)) return route.continue();
       run.externalRequests.push(url.origin + url.pathname);
       return route.abort();
@@ -281,6 +287,7 @@ async function reviewSource(browser, source, mode, args, out, installCounters) {
         equalState: JSON.stringify(attempts[0].state) === JSON.stringify(attempts[1].state), attempts });
     }
     run.terrainRequests = [...new Set(run.terrainRequests)];
+    run.skylineRequests = [...new Set(run.skylineRequests)];
     run.problems = reviewProblems(run); run.status = run.problems.length ? 'failed' : 'passed';
   } catch (error) {
     run.errors.push(error.stack || error.message); run.problems = reviewProblems(run); run.status = 'failed';

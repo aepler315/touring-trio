@@ -2,14 +2,16 @@
 
 A music-driven side scroller starring Midio, Broshi and Midasus. Large futuristic
 wireframe performers travel over a crisp wireframe foreground, while pixel-art
-mountain ranges pan behind them. The trio carries the show; the land is scenery.
+Teton Range skyline pans behind them as pixel art. The trio carries the show;
+the land is scenery.
 
 [Midio Pixel](https://github.com/aepler315/midio-pixel) remains its own active
 repository and landscape visualizer. Touring Trio uses its engine and selected
 [Midio-5](https://github.com/aepler315/Midio-5) artwork, with independent product
 direction. The [source lineage](docs/touring-trio-lineage.md) records the original
 layer comparison; [trio-first rendering](docs/touring-trio-focus.md) records the
-current foreground/background split.
+current foreground/background split. The [real range backdrop](docs/touring-trio-real-range.md)
+records its source, pan and fallback behavior.
 
 Live at [touring-trio.onrender.com](https://touring-trio.onrender.com).
 
@@ -26,8 +28,8 @@ and structure drive the scenery. **Play a sample** plays the authored song
 *Proof*, rendered to audio in the browser.
 
 Every song starts in the **Touring Trio stage**. Its camera stays at water level
-while depth layers scroll horizontally. No elevation packages or terrain GPU
-scene are prepared for this mode. The original three performers react to the
+while a finite window traverses the real Teton skyline horizontally. Only the
+baked skyline samples are loaded; no DEM grid or terrain GPU scene is prepared. The original three performers react to the
 recording. Bodies and the physical stage are stroked at output resolution; the
 background pixel detail never lowers their resolution. The inherited geographic
 renderer is retained only as an engineering comparison.

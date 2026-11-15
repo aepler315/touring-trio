@@ -52,6 +52,7 @@ test('DEM request evidence distinguishes generated geography from renderer code 
 test('review fails absent actors, hidden terrain loading, a failed seek, blank frames and overcommit', () => {
   const good = { mode: 'target', terrainRequests: [], errors: [], frames: [{ timeMs: 8000, blank: false,
     actors: { midio: true, midasus: true, broshi: true }, terrainProfiles: 0, songTerrain: false,
+    backdrop: { id: 'tetons', stripSets: 0 },
     residency: { liveBytes: 40, pendingBytes: 10, budgetBytes: 100, overcommits: 0 } }],
   seekChecks: [{ timeMs: 8000, equalPixels: true, equalState: true }] };
   assert.deepEqual(reviewProblems(good), []);

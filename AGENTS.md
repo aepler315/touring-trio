@@ -8,13 +8,15 @@ pan horizontally behind them. Geography is welcome as backdrop material; it must
 not turn the product back into a landscape viewer. The water-level side view stays
 fixed, and heard time controls horizontal travel. Keep scenery and physical support
 separate, while using one shared support curve for bodies and the foreground mesh.
-The current background uses procedural profiles; it prepares no DEM or terrain GPU
-scene. `touringScene=0` is an inherited engineering comparison, not another product
+The current background pans the baked Teton Range skyline in the pixel pass,
+with procedural scenery only on failed or late loading. It prepares no DEM or
+terrain GPU scene and allocates no mountain strip bitmaps for the real backdrop. `touringScene=0` is an inherited engineering comparison, not another product
 mode to promote. Historical statements below about retired performers or geography
 describe the parent Midio Pixel mode, not Touring Trio's scope.
 
 See [the source comparison](docs/touring-trio-lineage.md) and
-[the trio-first correction](docs/touring-trio-focus.md).
+[the trio-first correction](docs/touring-trio-focus.md) and
+[the real range backdrop](docs/touring-trio-real-range.md).
 Music constructs cinematic pixel landscapes from geographic terrain. Current
 source and the current task govern implementation; [experimental development](docs/experimental-development.md)
 authorizes deliberate evolution. Older plans and review holds describe their own

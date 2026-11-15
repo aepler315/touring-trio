@@ -490,8 +490,8 @@ fpsHudEl?.classList.toggle('hidden', !fpsHudVisible);
 // Read again whenever startTimeline creates the renderer.
 let rendererMode = resolveRendererMode();
 paramBus.rendererMode = rendererMode;
-// Touring Trio uses the procedural painter without creating a terrain GPU
-// scene. Disable the touring stage to compare the inherited geographic mode.
+// Touring Trio pans a baked real skyline in the pixel painter, without a
+// terrain GPU scene. The disabled stage remains an engineering comparison.
 // ?rangeView=<id> forces one catalog view for diagnostics. One presentation (and one GPU context) per page.
 const rangeMode = touringRangeMode(resolveRangeMode());
 // The voxel pilot is constructed with the page (settings lifecycle: reload).
@@ -1540,7 +1540,9 @@ function offerWorldsThenStart(data, extra = {}) {
       if (terrain?.signaturePerformance) terrain.signaturePerformance = {
         ...terrain.signaturePerformance, sourceSha256: data.sourceSha256 || null,
       };
-      pendingForRange.data.terrain = terrain;
+      // A timed-out touring source stays procedural for this timeline's
+      // seeks/replay/export. A late download must not change the picture.
+      if (!pendingForRange.touringBackdropCommitted) pendingForRange.data.terrain = terrain;
       return terrain;
     });
     lastFitDiagnostic = recordFitDiagnostic(features, profile);
@@ -1554,6 +1556,7 @@ function offerWorldsThenStart(data, extra = {}) {
     wait.then(() => {
       if (pendingWorldStart !== mine) return;
       if (extra.automaticTicket && !continuousPlayback.isCurrent(extra.automaticTicket)) return;
+      mine.touringBackdropCommitted = touringSceneEnabled();
       playSelectedWorld(worldId);
     });
   } catch (err) {
@@ -1824,8 +1827,11 @@ function applyRangeCaptions(timelineData, exportMode) {
   syncCaptionDetails();
 }
 function syncCaptionDetails() {
-  const caption = renderer?.diagnostics.voxelRange ? voxelRangeCaption
+  const caption = sim?.touringTrio ? sim.biomes?.touringBackdrop?.caption
+    : renderer?.diagnostics.voxelRange ? voxelRangeCaption
     : sim?.biomes?.world?.kind === 'alpine' ? captionAt(sim.rangeCaptions || sim.rangeCaption, sim.timeMs)?.caption : null;
+  const summary = rangeCaptionDetailsEl?.querySelector('summary');
+  if (summary) summary.textContent = sim?.touringTrio ? 'Backdrop details' : 'Landscape details';
   setCaptionDetails(rangeCaptionDetailsEl, caption || null);
 }
 
@@ -1969,6 +1975,7 @@ function startTimeline(timelineData, extra = {}) {
       // the bundled Tetons, and uses real terrain only in alpine-kind worlds.
       terrainProfiles: timelineData.terrain?.profiles || null,
       songTerrain: timelineData.terrain || null,
+      touringBackdrop: timelineData.terrain?.touringBackdrop || null,
       residency: sharedResidency(),
       chapterState: extra.chapterState || (timelineData.chapterState?.seed === pinned ? timelineData.chapterState : null),
     });

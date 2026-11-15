@@ -62,6 +62,7 @@ import { ConstellationWeaver } from './ConstellationWeaver.js';
 import { SpaceRidge } from './SpaceRidge.js';
 import { SkyEnsemble } from './SkyEnsemble.js';
 import { touringSceneEnabled } from './TouringScene.js';
+import { drawTouringRange } from './TouringRangeBackdrop.js';
 import { VoyagePhase, constellationLife01, afterglowLife01 } from '../sim/SkyVoyage.js';
 import { NearField, NEARFIELD_RATIO } from './NearField.js';
 import { GroundScatter, SCATTER_RATIO, scatterBiomeLayers } from './GroundScatter.js';
@@ -498,8 +499,9 @@ export function rangeSkyTwilight(tw) {
 }
 
 export class BiomeManager {
-  constructor({ conductor, energyCurves, durationMs, canvasWidth, canvasHeight, groundY, songSeed, groundField = null, fire = null, flood = null, lyricSections = null, syncedLyrics = null, lyricSession = null, structure = null, conductorSchedule = null, worldId = null, terrainProfiles = null, songTerrain = null, analyzedThroughMs = null, residency = null, chapterState = null, ridgeMusicSession = null, ridgeCasting, ridgeCalmCues, touringTrio = touringSceneEnabled() }) {
+  constructor({ conductor, energyCurves, durationMs, canvasWidth, canvasHeight, groundY, songSeed, groundField = null, fire = null, flood = null, lyricSections = null, syncedLyrics = null, lyricSession = null, structure = null, conductorSchedule = null, worldId = null, terrainProfiles = null, songTerrain = null, touringBackdrop = null, analyzedThroughMs = null, residency = null, chapterState = null, ridgeMusicSession = null, ridgeCasting, ridgeCalmCues, touringTrio = touringSceneEnabled() }) {
     this.touringTrio = touringTrio;
+    this.touringBackdrop = touringTrio ? touringBackdrop : null;
     if (touringTrio) { terrainProfiles = null; songTerrain = null; }
     this.conductor = conductor;
     this.ridgeMusicSession = ridgeMusicSession || createRidgeMusicSampler({ primary: new RidgeMotionHistory({ energyCurves,
@@ -1940,6 +1942,7 @@ export class BiomeManager {
     const nowMs = (this.tSec || 0) * 1000;
     const blend = this._blend(nowMs);
     if (blend) this.currentBlend = blend;
+    if (this.touringBackdrop) return;
     const names = this._visibleStripNames();
     if (!names.length && this.sections?.[0]?.profile) names.push(this.sections[0].profile);
     for (const name of names) {
@@ -1973,6 +1976,7 @@ export class BiomeManager {
   /** Time-boxed prebake of a stale visible set, else the next section's
    *  biome. Never evicts the pair on screen to make room. */
   pumpStripPrewarm(budgetMs = 8) {
+    if (this.touringBackdrop) return;
     const visible = this._visibleStripNames();
     // Range v2: a biome whose scenery the GPU scene draws needs no legacy
     // strips. While v2 is drawing, sets for covered biomes are dropped
@@ -2874,6 +2878,7 @@ export class BiomeManager {
 
   draw(ctx, canvas, worldX, originX = 0, particleMul = 1, perf = null, groundView = null) {
     this._touringSkyDraw = null;
+    this.touringRangeDraw = null;
     if (this.touringTrio) this.rangeNarrative = null;
     this._rangeMidEffects?.reset();
     this._rangeMidTransition = null;
@@ -3009,7 +3014,7 @@ export class BiomeManager {
     // drawing (and keeps its strips) until the fade completes.
     const v2Arriving = v2 && !!this.rangePresentation?.arriving;
     this._rangeV2Arriving = v2Arriving;
-    if (this.world?.kind === 'alpine' && !this.terrainPreview && (!v2 || v2Arriving)) {
+    if (!this.touringBackdrop && this.world?.kind === 'alpine' && !this.terrainPreview && (!v2 || v2Arriving)) {
       this._compositionFor(this.stripsFor(A.name));
       if (B.name !== A.name) this._compositionFor(this.stripsFor(B.name));
     }
@@ -3238,7 +3243,7 @@ export class BiomeManager {
     // The horizon EQ belongs to the v2 sequence (between far and mid)
     // whenever v2 draws, arriving or not.
     if (!v2 && !this.touringTrio) this._drawHorizonEQ(ctx, canvas, worldX, A, B, t);
-    this._drawSpectrumMassif(ctx, canvas, worldX, A, B, t);
+    if (!this.touringBackdrop) this._drawSpectrumMassif(ctx, canvas, worldX, A, B, t);
 
     // Concert beams: anchored at the celestial, drawn before the mountain
     // silhouettes so the ranges occlude their lower reach the same way
@@ -3329,6 +3334,16 @@ export class BiomeManager {
     // mountain tint to stay legible against the actual horizon color it's
     // about to sit in front of, at the same pull the sky gradient just used.
     const tint = ensureContrast(this._rotated(this.lerpCache.get(A.silhouette, B.silhouette, t)), skyHorizonNight, 0.14);
+    if (this.touringBackdrop) {
+      this._drawHorizonEQ(ctx, canvas, worldX, A, B, t);
+      this.touringRangeDraw = drawTouringRange(ctx, canvas, this.touringBackdrop, {
+        timeMs: this.tSec * 1000, durationMs: this.durationMs,
+        baseColor: tint, airColor: skyHorizonNight, quality: this._perf?.level ?? 0,
+      });
+      if (!skipShared) this._drawMidDepthLife(ctx, canvas, frame, { worldX, originX, phenomenaFull, particleMul, mandalaColor });
+      this._drawFogBanks(ctx, canvas);
+      return tint;
+    }
     // Aerial perspective. Every range used to be painted in this ONE tint,
     // which is the single biggest reason the four layers read as the same
     // mountain repeated four times: depth was carried entirely by the haze
