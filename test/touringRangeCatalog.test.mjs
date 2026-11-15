@@ -45,7 +45,7 @@ test('song identity selects a stable range while a varied song corpus reaches th
   assert.equal(selectTouringRange(-1), selectTouringRange(0xffffffff));
 });
 
-test('seeded finite routes vary framing and direction without looping or changing source relief', async () => {
+test('seeded finite routes vary framing and direction without looping or changing source samples', async () => {
   const directions = new Set(), routes = new Set();
   for (let seed = 0; seed < 24; seed++) {
     const descriptor = selectTouringRange(seed);
@@ -64,8 +64,10 @@ test('seeded finite routes vary framing and direction without looping or changin
     }
     assert.deepEqual(rangePanAt(range, -1, 100000), start);
     assert.deepEqual(rangePanAt(range, 1000000, 100000), end);
-    assert.equal(rangeGeometry(range, 0, 100000, { width: 1280, height: 720 }).reliefPx,
-      rangeGeometry(range, 90000, 100000, { width: 1280, height: 720 }).reliefPx);
+    const samples = [...range.units];
+    assert.ok(rangeGeometry(range, 90000, 100000, { width: 1280, height: 720 }).reliefPx
+      > rangeGeometry(range, 0, 100000, { width: 1280, height: 720 }).reliefPx * 1.9);
+    assert.deepEqual([...range.units], samples, 'amplified projection never rewrites source relief');
     assert.deepEqual(touringRangeRoute(seed), route);
     directions.add(route.direction); routes.add(JSON.stringify(route));
   }

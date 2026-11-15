@@ -22,7 +22,7 @@ export function createTouringRange(raw, descriptor = TOURING_RANGES[0]) {
     source: raw.meta.source, sourceChecksum: raw.meta.sourceChecksum,
     divides: sourceDivides(units),
     caption: Object.freeze({ rows: [{ label: 'Pixel backdrop', name, region }],
-      stats: 'Scanned skyline · artistic spurs and shore · horizontal pan',
+      stats: 'Scanned skyline · amplified relief and artistic parallax · horizontal pan',
       credit: 'Elevation source: Mapzen / AWS Terrain Tiles (Terrarium)' }),
   });
 }
@@ -98,50 +98,68 @@ function shoreFraction(station) {
 export function rangeGeometry(range, timeMs, durationMs, { width, height }) {
   const pan = rangePanAt(range, timeMs, durationMs);
   const count = Math.min(512, Math.max(48, Math.ceil(width / 4)));
-  const bottomY = height * .56, reliefPx = height * .235;
+  // Build the range about one fixed water plane, never by moving the camera
+  // or fitting each newly visible peak. This is artistic vertical amplification
+  // of the retained scan; heard time reconstructs the same relief on a seek.
+  const rise = Math.min(1, pan.progress / .42);
+  const growth01 = rise * rise * (3 - 2 * rise);
+  const bottomY = height * .56, reliefPx = height * (.235 + .225 * growth01);
   const yAt = station => bottomY - height * .035 - sample(range, station) * reliefPx;
   const shoreAt = station => height * Math.max(.562, shoreFraction(station));
-  const xAt = station => (station - pan.start) / pan.span * width;
+  const travel = pan.start - rangePanAt(range, 0, durationMs).start;
+  const center = pan.start + pan.span / 2;
+  // A far summit remains on the measured pan. Its shoulders advance toward us:
+  // near feet travel ~30% faster, and broaden modestly with depth. Inverse
+  // sampling covers both edges without tiled strips or a wrapped source scan.
+  const xAt = (station, depth = 0) => width / 2
+    + (station - center - travel * .18 * depth) / pan.span * width * (1 + .1 * depth);
+  const stationAt = (x, depth) => center + travel * .18 * depth
+    + (x / width - .5) * pan.span / (1 + .1 * depth);
+  const foldsAt = station => .5 + .3 * Math.sin(station * .045 + .9) + .2 * Math.sin(station * .11);
   const pts = [], shoreline = [], foothills = [[], []];
   for (let i = 0; i <= count; i++) {
     const x = i * width / count, station = pan.start + i * pan.span / count;
-    const shore = shoreAt(station);
+    const shore = shoreAt(stationAt(x, 1));
     pts.push({ x, y: yAt(station) });
     shoreline.push({ x, y: shore });
-    const folds = .5 + .3 * Math.sin(station * .045 + .9) + .2 * Math.sin(station * .11);
-    foothills[0].push({ x, y: Math.max(yAt(station) + height * .025, shore - height * (.06 + folds * .035)) });
-    foothills[1].push({ x, y: shore - height * (.014 + folds * .026) });
+    foothills[0].push({ x, y: Math.max(yAt(station) + height * .025,
+      shore - height * (.06 + foldsAt(stationAt(x, .4)) * .035)) });
+    foothills[1].push({ x, y: shore - height * (.014 + foldsAt(stationAt(x, .8)) * .026) });
   }
   const spurs = [];
+  const visibleStart = Math.min(pan.start, stationAt(0, 1)) - 110;
+  const visibleEnd = Math.max(pan.end, stationAt(width, 1)) + 110;
   for (const station of range.divides) {
-    if (station < pan.start - 110 || station > pan.end + 110) continue;
+    if (station < visibleStart || station > visibleEnd) continue;
     const seed = station * .173, side = Math.sin(seed) < 0 ? -1 : 1;
     const end = station + side * (36 + 48 * (.5 + .5 * Math.sin(seed * 3)));
     const top = yAt(station), foot = shoreAt(end) - height * .003;
     const points = [];
+    const spurStation = q => station + (end - station) * q + Math.sin(q * 7 + seed) * 34 * q * (1 - q);
     for (let i = 0; i <= 10; i++) {
       const q = i / 10;
-      const s = station + (end - station) * q + Math.sin(q * 7 + seed) * 34 * q * (1 - q);
-      points.push({ x: xAt(s), y: top + (foot - top) * Math.pow(q, .8), width: (6 + 22 * q) / pan.span * width });
+      points.push({ x: xAt(spurStation(q), q), y: top + (foot - top) * Math.pow(q, .8),
+        width: (6 + 22 * q) / pan.span * width * (1 + .1 * q) });
     }
     const branches = [];
     for (const index of [3, 5, 7]) {
       const root = points[index], q = index / 10;
       const direction = index === 5 ? -side : side;
-      const reach = (25 + 26 * q) / pan.span * width;
+      const reach = 25 + 26 * q;
       const tipY = root.y + (foot - root.y) * .66;
       const branch = [];
       for (let i = 0; i <= 6; i++) {
         const u = i / 6;
-        branch.push({ x: root.x + direction * reach * u,
+        const depth = q + (1 - q) * u * .66;
+        branch.push({ x: xAt(spurStation(q) + direction * reach * u, depth),
           y: root.y + (tipY - root.y) * Math.pow(u, .78),
-          width: (3 + 13 * u) / pan.span * width });
+          width: (3 + 13 * u) / pan.span * width * (1 + .1 * depth) });
       }
       branches.push(branch);
     }
     spurs.push({ station, points, branches });
   }
-  return { pts, bottomY, reliefPx, pan, yAt, shoreline, foothills, spurs };
+  return { pts, bottomY, reliefPx, growth01, pan, yAt, shoreline, foothills, spurs };
 }
 
 function trace(ctx, points) {
@@ -204,7 +222,7 @@ export function drawTouringRange(ctx, viewport, range, { timeMs, durationMs, air
     ctx.beginPath(); trace(ctx, shoreline); ctx.stroke();
   } finally { ctx.restore(); }
   return { id: range.id, timeMs, startM: pan.start * range.spacingM,
-    endM: pan.end * range.spacingM, reliefPx: geom.reliefPx, samples: pts.length,
+    endM: pan.end * range.spacingM, reliefPx: geom.reliefPx, growth01: geom.growth01, samples: pts.length,
     shoreline, viewport: { width: viewport.width, height: viewport.height },
     waterY: bottomY, spurs: spurs.length, branches: spurs.length * 3 };
 }
