@@ -9,6 +9,7 @@
 import { mulberry32, clamp, lerp } from '../utils/math.js';
 import { superformula, thomasDeriv, rk4Step3, hypotrochoid } from '../render/oscillators.js';
 import { layoutTextPath, glyphTracePath } from '../world/LyricGlyph.js';
+import { buildSkyDrawing, skyDrawingPosition, skyFigurePeriod, SKY_DRAWING_MAX_POINTS } from './SkyDrawing.js';
 
 export const VoyagePhase = Object.freeze({
   IDLE: 'IDLE', WINDUP: 'WINDUP', ASCENT: 'ASCENT', DEEP_SPACE: 'DEEP_SPACE', REENTRY: 'REENTRY',
@@ -133,6 +134,11 @@ export class SkyVoyage {
     this._figureIdx = 0;
     this._figureStartMs = 0;
     this._figureTime0 = 0; // phase alignment offset into the current figure
+    this.drawingStroke = null;
+    this.drawingPointCount = 0;
+    this._drawing = null;
+    this._drawingProgress = 0;
+    this._finishRequested = false;
     this._attractor = { x: 0.12, y: 0, z: 0 };
     this._voyageSerial = 0; // increments each trigger; mixes into recipe salt
 
@@ -391,13 +397,18 @@ export class SkyVoyage {
       z: (this.rand() - 0.5) * 0.3,
     };
     this.trail = []; // clean pen for this voyage
+    this.drawingStroke = null;
+    this.drawingPointCount = 0;
+    this._finishRequested = false;
     return true;
   }
 
-  /** Safety valve for the excursion scheduler: skip straight to REENTRY
-   * (e.g. the song is ending and everyone needs to come home). No-op if idle. */
+  /** Finish the current drawing before returning. The scheduler's 25-second
+   * end guard leaves ample room for the remaining <=3.2s slot and landing.
+   * Before the pen goes down, an aborted launch can return immediately. */
   forceEnd(nowMs) {
     if (!this.active || this.phase === VoyagePhase.REENTRY) return;
+    if (this.phase === VoyagePhase.DEEP_SPACE) { this._finishRequested = true; return; }
     this._beginReentry(nowMs, this._startPos);
   }
 
@@ -595,8 +606,7 @@ export class SkyVoyage {
         this._figureIdx = 0;
         this._figureStartMs = nowMs;
         this._figureCount = 1;
-        this._resetFigureMotion();
-        this._figureTime0 = this._phaseAlignFigure(this._figureOrder[0], this._offsetFromStation(this.p));
+        this._prepareDrawing(this._offsetFromStation(this.p));
         // Place her on the first figure and pen-up so climb doesn't chord into it.
         this._placeOnFigure(nowMs, true);
       }
@@ -628,18 +638,19 @@ export class SkyVoyage {
 
       const figElapsed = (nowMs - this._figureStartMs) / 1000;
       if (figElapsed >= FIGURE_SEC) {
+        // Record the exact natural endpoint before freezing the drawing.
+        this._placeOnFigure(this._figureStartMs + FIGURE_SEC * 1000, false);
         this._stampConstellation(nowMs);
         const exitOff = this._offsetFromStation(this.p);
         this._figureIdx++;
         this._figureStartMs = nowMs;
         this._figureCount++;
-        this._resetFigureMotion();
-        if (this._figureCount > FIGURES_PER_VOYAGE) {
+        if (this._figureCount > FIGURES_PER_VOYAGE || this._finishRequested) {
           this._beginReentry(nowMs, ensembleAnchor);
         } else {
           // Next figure: phase-align so she resumes near the exit, pen-up so
           // we NEVER lerp a straight chord between two different curves.
-          this._figureTime0 = this._phaseAlignFigure(this._figureOrder[this._figureIdx], exitOff);
+          this._prepareDrawing(exitOff);
           this._placeOnFigure(nowMs, true);
         }
       }
@@ -677,6 +688,7 @@ export class SkyVoyage {
 
   /** Start the dive home from her live sky position (never snap to station). */
   _beginReentry(nowMs, ensembleAnchor) {
+    this.drawingPointCount = 0;
     this.phase = VoyagePhase.REENTRY;
     this.phaseStartMs = nowMs;
     this._reentryFrom = { x: this.p.x, y: this.p.y };
@@ -701,6 +713,31 @@ export class SkyVoyage {
     this._lissPrev = null;
   }
 
+  _prepareDrawing(targetOff) {
+    this._resetFigureMotion();
+    const recipe = { ...this._recipeAt(this._figureIdx) };
+    // Notes may choose the NEXT Lissajous tuning; the current pen follows
+    // one coherent recipe. Hue, sparkles and eased speed accents stay live.
+    if (recipe.kind === 'lissajous') [recipe.a, recipe.b] = this._currentLiss();
+    this._figureTime0 = this._phaseAlignFigure(recipe, targetOff);
+    this._drawing = buildSkyDrawing(recipe, t => this._figureOffset(recipe, t, true),
+      this._station, FIGURE_RADIUS_PX * (recipe.scale ?? 1), this._figureTime0);
+    this._drawingFallback = null;
+    if (!this._drawing && recipe.kind !== 'thomas') {
+      // A rejected authored path must not silently become a frame-sampled
+      // attractor, which loses letters and joins pen lifts. Use a finite,
+      // explicitly identified figure within the same storage/duration budget.
+      const fallback = { kind: 'rose', rate: 1.6, scale: 1, phase: 0, k: 4, offset: .08 };
+      this._drawing = buildSkyDrawing(fallback, t => this._figureOffset(fallback, t, true),
+        this._station, FIGURE_RADIUS_PX);
+      this._drawingFallback = 'authored-path-budget';
+    }
+    this.drawingStroke = this._drawing?.stroke || [];
+    this.drawingPointCount = 0;
+    this._drawingProgress = 0;
+    this.trail = [];
+  }
+
   /**
    * Pick a time offset so the new figure's pose is as close as possible to
    * `targetOff` (previous exit). Avoids a visible teleport of the mote
@@ -712,10 +749,10 @@ export class SkyVoyage {
       : (recipeOrKind || this._recipeAt(this._figureIdx));
     if (!recipe || recipe.kind === 'thomas' || recipe.kind === 'lyricText' || recipe.kind === 'lyricGlyph') return 0;
     let bestT = 0, bestD = Infinity;
-    // Sample ~1.5 periods of the parametric rate used in _figureOffset.
+    // Search a complete natural period of the frozen figure.
     for (let i = 0; i < 48; i++) {
-      const t = (i / 48) * 4.0;
-      const o = this._figureOffset(recipe, t);
+      const t = (i / 48) * (skyFigurePeriod(recipe) || 4);
+      const o = this._figureOffset(recipe, t, true);
       const d = (o.x - targetOff.x) ** 2 + (o.y - targetOff.y) ** 2;
       if (d < bestD) { bestD = d; bestT = t; }
     }
@@ -725,6 +762,15 @@ export class SkyVoyage {
   /** Evaluate the current figure at the live clock and write p (+ trail). */
   _placeOnFigure(nowMs, penUp) {
     const recipe = this._recipeAt(this._figureIdx);
+    if (this._drawing) {
+      this._drawingProgress = Math.max(this._drawingProgress,
+        clamp(((nowMs - this._figureStartMs) / 1000 + this._kickSmooth) / FIGURE_SEC, 0, 1));
+      const point = skyDrawingPosition(this._drawing, this._drawingProgress);
+      this.p = { x: point.x, y: point.y };
+      this.drawingPointCount = point.count;
+      this._pushTrail(nowMs, penUp || point.gap);
+      return;
+    }
     const localT = (nowMs - this._figureStartMs) / 1000 + this._kickSmooth + (this._figureTime0 || 0);
     const raw = this._figureOffset(recipe, localT);
     const rad = FIGURE_RADIUS_PX * (recipe.scale ?? 1);
@@ -733,13 +779,23 @@ export class SkyVoyage {
       y: this._station.y + raw.y * rad,
     };
     this._pushTrail(nowMs, penUp);
+    // The live Thomas attractor is genuinely open: retain its finite trace,
+    // without manufacturing a chord back to its starting point.
+    if (this.drawingStroke) {
+      const a = this.drawingStroke.at(-1), b = { ...this.p, gap: !!penUp || !a };
+      const steps = a && !b.gap ? Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 12)) : 1;
+      for (let i = 1; i <= steps && this.drawingStroke.length < SKY_DRAWING_MAX_POINTS; i++) {
+        this.drawingStroke.push(i === steps ? b : { x: a.x + (b.x - a.x) * i / steps, y: a.y + (b.y - a.y) * i / steps, gap: false });
+      }
+      this.drawingPointCount = this.drawingStroke.length;
+    }
   }
 
   /**
    * Unit-disk (roughly) offset for a recipe at parametric time localT.
    * Accepts a recipe object or a bare kind string (tests).
    */
-  _figureOffset(recipeOrKind, localT) {
+  _figureOffset(recipeOrKind, localT, frozen = false) {
     const recipe = typeof recipeOrKind === 'string'
       ? defaultRecipe(recipeOrKind, this._figureIdx)
       : (recipeOrKind || defaultRecipe('lissajous', 0));
@@ -748,7 +804,7 @@ export class SkyVoyage {
     const phase0 = recipe.phase ?? 0;
 
     if (kind === 'lissajous') {
-      const [a, b] = this._currentLiss();
+      const [a, b] = frozen ? [recipe.a ?? 3, recipe.b ?? 2] : this._currentLiss();
       const delta = recipe.delta ?? Math.PI / 4;
       const aspect = recipe.aspect ?? 1;
       const cur = {
@@ -758,7 +814,7 @@ export class SkyVoyage {
       // Mid-retune: evaluate BOTH tunings at the same parameter and blend --
       // the same morph trick used at figure switches, here for the melody's
       // pitch-class retargeting.
-      if (this._lissPrev) {
+      if (this._lissPrev && !frozen) {
         const uRaw = clamp(((this._nowMs ?? 0) - this._lissMorphStartMs) / (LISS_MORPH_SEC * 1000), 0, 1);
         if (uRaw >= 1) { this._lissPrev = null; return cur; }
         const u = uRaw * uRaw * (3 - 2 * uRaw);
@@ -812,7 +868,7 @@ export class SkyVoyage {
       const path = recipe.textPath;
       if (!path || path.length < 2) return { x: 0, y: 0 };
       const totalTime = FIGURE_SEC * 0.82;
-      const progress = clamp(localT / totalTime, 0, 0.9999);
+      const progress = clamp(localT / totalTime, 0, 1);
       const fi = progress * (path.length - 1);
       const i = Math.floor(fi);
       const frac = fi - i;
@@ -872,6 +928,17 @@ export class SkyVoyage {
   }
 
   _stampConstellation(nowMs) {
+    if (this.drawingStroke?.length >= 3) {
+      const stroke = this.drawingStroke;
+      const points = [], step = Math.max(1, Math.ceil(stroke.length / 28));
+      for (let i = 0; i < stroke.length; i += step) points.push(stroke[i]);
+      if (points.at(-1) !== stroke.at(-1)) points.push(stroke.at(-1));
+      this.constellations.push({ points, stroke, hue: this.hue, bornMs: nowMs,
+        ...(this._drawingFallback ? { fallback: this._drawingFallback } : {}) });
+      if (this.constellations.length > CONSTELLATION_MAX) this.constellations.shift();
+      this.trail = [];
+      return;
+    }
     const figStart = this._figureStartMs;
     // Only continuous (non-gap) samples from this figure — no pen-up jumps.
     const points = [];
@@ -900,6 +967,7 @@ export class SkyVoyage {
       if (nowMs - c.bornMs < CONSTELLATION_LIFE_SEC * 1000) { keep.push(c); continue; }
       this.atlas.push({
         stars: c.points.map((p) => ({ x: p.x, y: p.y, phase: this.rand() * Math.PI * 2 })),
+        ...(c.stroke ? { stroke: c.stroke } : {}),
         hue: c.hue,
       });
       if (this.atlas.length > ATLAS_MAX) this.atlas.shift();

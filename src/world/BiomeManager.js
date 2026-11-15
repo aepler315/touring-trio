@@ -107,6 +107,21 @@ import { skylineFromAlpha, smoothSkyline } from './alpine/RangeSkyline.js';
 
 export { medianBeatSec } from './BiomeSchedule.js';
 
+// Completed sky-writing keeps its traced geometry separately from the sparse
+// stars. Pen lifts are authoritative; never connect or close unrelated strokes.
+// One batched path also avoids a stroke submission for every curve sample.
+function drawRetainedSkyStroke(ctx, points, sx, sy, ox = 0, oy = 0, count = points.length) {
+  const visible = Math.min(points.length, Math.max(0, Math.floor(count)));
+  if (visible < 2) return;
+  ctx.beginPath();
+  for (let i = 0; i < visible; i++) {
+    const p = points[i];
+    if (i === 0 || p.gap) ctx.moveTo(p.x * sx + ox, p.y * sy + oy);
+    else ctx.lineTo(p.x * sx + ox, p.y * sy + oy);
+  }
+  ctx.stroke();
+}
+
 const LAYER_RATIOS = { L1: 0.05, L2: 0.10, L3: 0.18, L4: 0.30, L5: 0.65, L6: 1.00, L7: 1.20 };
 /** Offscreen ridge sides are painted at this multiple of the scene's device
  *  scale (BiomeManager._travelSurfaceScale). */
@@ -2661,26 +2676,16 @@ export class BiomeManager {
     if (!identityAllows(this.world, 'deepSky')) return;
     if (!voyage) return;
     const nowMs = this.tSec * 1000;
-    // Every position SkyVoyage stores (station, trail, constellations, the
-    // permanent atlas, novae, sparkles, micro-slashes) is baked as an
-    // ABSOLUTE pixel against Midasus's own stageW/stageH -- the nominal
-    // canvasWidth/Height Simulation was constructed with (see Midasus.js),
-    // which is NOT the same frame this draws into: Renderer pads the stage
-    // by SHAKE_MARGIN_PX on every side and widens it further under camera
-    // pull-back (CameraDirector.zoom), so the live canvas is routinely
-    // wider/taller than the nominal dims these points were computed
-    // against. Every other sky object in this file (stars, constellation
-    // weaver, dust lanes...) stores a FRACTION and rescales against the
-    // actual canvas at draw time for exactly this reason; SkyVoyage never
-    // did, so her whole sky-writing trail sat pinned to the nominal span
-    // while the live frame around it grew -- reading as drawn in the wrong
-    // part of the screen, and (since the terrain silhouette below IS
-    // rescaled to the live canvas every frame) landing in front of terrain
-    // it should have been safely behind. This.w/this.h are the same
-    // canvasWidth/canvasHeight Midasus was constructed with, so they're the
-    // correct reference frame to rescale against.
-    const sx = canvas.width / this.w, sy = canvas.height / this.h;
-    const X = (x) => x * sx, Y = (y) => y * sy;
+    // Voyage geometry uses nominal performer-stage pixels. Touring centers
+    // that stage in the padded canvas; the compositor crops the padding.
+    // Stretching the drawing into overscan clipped otherwise safe edges and
+    // disagreed with Midasus's character-layer ascent. Legacy landscape
+    // projection continues scaling to its expanding scenic frame.
+    const sx = this.touringTrio ? 1 : canvas.width / this.w;
+    const sy = this.touringTrio ? 1 : canvas.height / this.h;
+    const ox = this.touringTrio ? (canvas.width - this.w) / 2 : 0;
+    const oy = this.touringTrio ? (canvas.height - this.h) / 2 : 0;
+    const X = (x) => x * sx + ox, Y = (y) => y * sy + oy;
 
     // The Star Atlas draws whether or not she's away: every crystallized
     // constellation stays in the sky for the rest of the song, twinkling
@@ -2690,20 +2695,25 @@ export class BiomeManager {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       for (const entry of voyage.atlas) {
-        // Short neighbor edges only — full polyline over sparse stars made
-        // the "random straight line" sky triangles.
+        // Retained traced curves stay complete after crystallizing. Sparse
+        // stars supply dots, not the geometry of the drawing between them.
         ctx.strokeStyle = `hsla(${entry.hue}, 35%, 82%, ${0.09 * (1 + 1.2 * pulse)})`;
         ctx.lineWidth = 0.8;
         ctx.lineCap = 'round';
-        const ATLAS_EDGE = 20;
-        for (let i = 1; i < entry.stars.length; i++) {
-          const a = entry.stars[i - 1], b = entry.stars[i];
-          const dx = b.x - a.x, dy = b.y - a.y;
-          if (dx * dx + dy * dy > ATLAS_EDGE * ATLAS_EDGE) continue;
-          ctx.beginPath();
-          ctx.moveTo(X(a.x), Y(a.y));
-          ctx.lineTo(X(b.x), Y(b.y));
-          ctx.stroke();
+        if (entry.stroke) drawRetainedSkyStroke(ctx, entry.stroke, sx, sy, ox, oy);
+        else {
+          // Older entries have no pen-lift data, so retain the conservative
+          // short-link fallback instead of inventing long sky triangles.
+          const ATLAS_EDGE = 20;
+          for (let i = 1; i < entry.stars.length; i++) {
+            const a = entry.stars[i - 1], b = entry.stars[i];
+            const dx = b.x - a.x, dy = b.y - a.y;
+            if (dx * dx + dy * dy > ATLAS_EDGE * ATLAS_EDGE) continue;
+            ctx.beginPath();
+            ctx.moveTo(X(a.x), Y(a.y));
+            ctx.lineTo(X(b.x), Y(b.y));
+            ctx.stroke();
+          }
         }
         for (const s of entry.stars) {
           const twinkle = 0.5 + 0.5 * Math.sin(nowMs * 0.0013 + s.phase);
@@ -2763,8 +2773,8 @@ export class BiomeManager {
     if (voyage.constellations.length || voyage.afterglows?.length) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      // Frozen figures: short curve segments only (skip long chords that
-      // used to read as random straight lines across the sky).
+      // Frozen figures retain their dense curve and all pen-separated strokes;
+      // using the sparse star anchors as line geometry left most figures broken.
       const CONST_EDGE_MAX = 22;
       for (const c of voyage.constellations) {
         const life = constellationLife01(c.bornMs, nowMs);
@@ -2773,14 +2783,17 @@ export class BiomeManager {
         ctx.lineWidth = 1.3;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
-        for (let i = 1; i < c.points.length; i++) {
-          const a = c.points[i - 1], b = c.points[i];
-          const dx = b.x - a.x, dy = b.y - a.y;
-          if (dx * dx + dy * dy > CONST_EDGE_MAX * CONST_EDGE_MAX) continue;
-          ctx.beginPath();
-          ctx.moveTo(X(a.x), Y(a.y));
-          ctx.lineTo(X(b.x), Y(b.y));
-          ctx.stroke();
+        if (c.stroke) drawRetainedSkyStroke(ctx, c.stroke, sx, sy, ox, oy);
+        else {
+          for (let i = 1; i < c.points.length; i++) {
+            const a = c.points[i - 1], b = c.points[i];
+            const dx = b.x - a.x, dy = b.y - a.y;
+            if (dx * dx + dy * dy > CONST_EDGE_MAX * CONST_EDGE_MAX) continue;
+            ctx.beginPath();
+            ctx.moveTo(X(a.x), Y(a.y));
+            ctx.lineTo(X(b.x), Y(b.y));
+            ctx.stroke();
+          }
         }
         ctx.fillStyle = `hsla(${c.hue}, 75%, 90%, ${0.9 * life})`;
         for (const p of c.points) {
@@ -2814,28 +2827,39 @@ export class BiomeManager {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
 
-    // Atlas crystal edges: only short links (same rule — no sky triangles).
-    // (Full atlas stroke is drawn above; keep stars, drop long polylines.)
-
-    // Persistent trail: a soft wide glow pass underneath a bright thin
-    // core. Skip gap / teleport chords so a phase jump never paints a
-    // straight line across the figure.
-    const trail = voyage.trail;
-    const GAP = 28;
-    for (let i = 1; i < trail.length; i++) {
-      const a = trail[i - 1], b = trail[i];
-      if (b.gap) continue;
-      const dx = b.x - a.x, dy = b.y - a.y;
-      if (dx * dx + dy * dy > GAP * GAP) continue;
-      const u = i / trail.length; // older points fade toward transparent
-      const ax = X(a.x), ay = Y(a.y), bx = X(b.x), by = Y(b.y);
-      ctx.strokeStyle = `hsla(${b.hue}, 65%, 78%, ${0.22 * u})`;
-      ctx.lineWidth = 6;
+    // Full ink is a monotonic prefix of the planned drawing, not the short
+    // decorative comet tail. Keep its opening strokes while she finishes it;
+    // never reveal future points. Pen lifts remain part of the retained path.
+    if (voyage.drawingStroke) {
+      const count = voyage.drawingPointCount ?? 0;
       ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
-      ctx.strokeStyle = `hsla(${b.hue}, 75%, 88%, ${0.85 * u})`;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = `hsla(${voyage.hue}, 65%, 78%, 0.22)`;
+      ctx.lineWidth = 6;
+      drawRetainedSkyStroke(ctx, voyage.drawingStroke, sx, sy, ox, oy, count);
+      ctx.strokeStyle = `hsla(${voyage.hue}, 75%, 88%, 0.85)`;
       ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+      drawRetainedSkyStroke(ctx, voyage.drawingStroke, sx, sy, ox, oy, count);
+    } else {
+      // Compatibility with older voyages: reject gap/teleport chords in
+      // their rolling trail, which has no separate planned ink geometry.
+      const trail = voyage.trail;
+      const GAP = 28;
+      for (let i = 1; i < trail.length; i++) {
+        const a = trail[i - 1], b = trail[i];
+        if (b.gap) continue;
+        const dx = b.x - a.x, dy = b.y - a.y;
+        if (dx * dx + dy * dy > GAP * GAP) continue;
+        const u = i / trail.length;
+        const ax = X(a.x), ay = Y(a.y), bx = X(b.x), by = Y(b.y);
+        ctx.strokeStyle = `hsla(${b.hue}, 65%, 78%, ${0.22 * u})`;
+        ctx.lineWidth = 6;
+        ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+        ctx.strokeStyle = `hsla(${b.hue}, 75%, 88%, ${0.85 * u})`;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+      }
     }
 
     // Kick sparkles: radial bursts flung off her on every beat out there.
