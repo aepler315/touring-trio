@@ -4,6 +4,10 @@ The November 14 product correction supersedes the landscape-first emphasis in
 the initial synthesis. Midio Pixel remains a separate active repository. Touring
 Trio is the trio side scroller, with the land supporting their performance.
 
+The subsequent [real-range backdrop](touring-trio-real-range.md) replaces the
+procedural background described in this release record. The physical foreground
+contract remains in force.
+
 ## Rendering contract
 
 - Midio, Broshi and Midasus use large futuristic wireframe bodies. The physical

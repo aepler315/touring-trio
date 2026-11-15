@@ -20,7 +20,7 @@ function setup({ rejectStorage = false } = {}) {
   const calls = [], warnings = [], plans = [];
   const ui = { progress: [], loader: element(true), hud: element(false), nav: element(false) };
   const context = vm.createContext({ clearCustomWorld() {}, PROFILE_VERSION: 2, createSongWorldRecord,
-    prepareTouringTerrain: load => load(),
+    touringSceneEnabled: () => false, prepareTouringTerrain: load => load(),
     showProgress: (text) => ui.progress.push(text), loaderEl: ui.loader, hudEl: ui.hud, rangeNavigationEl: ui.nav,
     buildSongProfile: () => profile, resolveSongSeed: () => 88, dualSummitsSelection,
     musicLibrary: { async noteSongWorld(track, record) { calls.push({ track, record }); if (rejectStorage) throw Error('storage unavailable'); } },
