@@ -10,7 +10,19 @@ import {
 } from './song-meta.mjs';
 
 const UA = 'Midio-FreeMusic/1.0 (+https://github.com/aepler315/Midio-5)';
-export const MAX_DOWNLOAD_BYTES = 256 * 1024 * 1024;
+const LOCAL_DOWNLOAD_LIMIT = 256 * 1024 * 1024;
+function configuredDownloadLimit() {
+  const raw = process.env.SOULSEEK_MAX_DOWNLOAD_BYTES?.trim();
+  if (!raw) return LOCAL_DOWNLOAD_LIMIT;
+  const value = Number(raw);
+  if (!/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(value) || value > LOCAL_DOWNLOAD_LIMIT) {
+    throw new Error('SOULSEEK_MAX_DOWNLOAD_BYTES must be a positive integer no greater than 268435456.');
+  }
+  return value;
+}
+// Workers set a smaller bound before importing this module. Both streamed
+// free audio and the bridge's local-file readers share the same admission cap.
+export const MAX_DOWNLOAD_BYTES = configuredDownloadLimit();
 
 /** @type {Array<object>} */
 export const DEMO_CATALOG = [
@@ -196,14 +208,11 @@ function parseRuntime(runtime) {
 export async function readBoundedDownload(res, label = 'audio download') {
   const declared = Number(res.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > MAX_DOWNLOAD_BYTES) {
+    await res.body?.cancel?.().catch(() => {});
     throw new Error(`${label} exceeds the ${MAX_DOWNLOAD_BYTES} byte limit`);
   }
   if (!res.body?.getReader) {
-    const buffer = Buffer.from(await res.arrayBuffer());
-    if (buffer.length > MAX_DOWNLOAD_BYTES) {
-      throw new Error(`${label} exceeds the ${MAX_DOWNLOAD_BYTES} byte limit`);
-    }
-    return buffer;
+    throw new Error(`${label} requires a readable stream for bounded downloading`);
   }
   const reader = res.body.getReader();
   const chunks = [];

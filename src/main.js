@@ -117,6 +117,7 @@ import {
 } from './audio/AudioSessionIdentity.js';
 import { PlexSource } from './net/PlexSource.js';
 import { PlexLibraryPanel } from './ui/PlexLibraryPanel.js';
+import { mountSoulseekSearch } from './soulseek/mountSoulseekSearch.js';
 import { recentlyPlayed, displayTitle, displayArtist, untaggedTracks, randomTrack } from './library/TrackIndex.js';
 import { PlaybackSequence } from './library/PlaybackSequence.js';
 import { ContinuousPlayback } from './library/ContinuousPlayback.js';
@@ -5713,3 +5714,15 @@ async function initializePlex() {
   } catch { /* Optional service configuration never blocks normal audio. */ }
 }
 initializePlex();
+
+let soulseekSearch = null;
+mountSoulseekSearch({
+  root: document.getElementById('slskPanel'),
+  onSelect: () => { unlockAudio(); return beginAudioSelection('search'); },
+  onFiles: async (files, selection) => {
+    try {
+      if (selection && !audioSelections.isCurrent(selection)) return;
+      await handleFiles(files, { selection });
+    } finally { soulseekSearch?.resetBusy(); }
+  },
+}).then(search => { soulseekSearch = search; });

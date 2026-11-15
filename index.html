@@ -71,6 +71,44 @@
         </div>
         <p id="playbackOptionsHint" class="hint playbackOptionsHint">Keep playing songs from your library. Turn Shuffle off to play in title order.</p>
 
+        <section id="slskPanel" class="slskPanel" aria-labelledby="slskHeading">
+          <div class="slskHeader">
+            <div class="slskTitleRow"><h2 id="slskHeading" class="slskHeading">Find a song</h2><span id="slskModeBadge" class="slskModeBadge">music search</span></div>
+            <button id="slskSettingsBtn" class="ghostbtn chipbtn" type="button">Soulseek</button>
+          </div>
+          <form id="slskSearchForm" class="slskSearchForm" role="search">
+            <label class="srOnly" for="slskQuery">Song, artist or album</label>
+            <input id="slskQuery" type="search" placeholder="Song, artist or album" autocomplete="off" maxlength="200" />
+            <button id="slskSearchBtn" class="slskSearchBtn" type="submit">Search</button>
+          </form>
+          <div id="slskSettings" class="slskSettings hidden">
+            <p class="slskHint">Free music needs no account. Connect your Soulseek account to search the network.</p>
+            <div class="slskFieldGroup">
+              <label class="slskField">Soulseek username<input id="slskUser" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" /></label>
+              <label class="slskField">Password<input id="slskPass" type="password" autocomplete="off" /></label>
+            </div>
+            <details id="slskAdvanced" class="slskAdvanced">
+              <summary>Local bridge settings</summary>
+              <label class="slskField">Source<select id="slskModeSelect"><option value="free">Free music</option><option value="direct">Soulseek account</option><option value="slskd">Local slskd</option></select></label>
+              <div id="slskdFields">
+                <label class="slskField">slskd address<input id="slskdUrl" type="url" value="http://127.0.0.1:5030" autocomplete="off" /></label>
+                <label class="slskField">slskd API key, if required<input id="slskdKey" type="password" autocomplete="off" /></label>
+              </div>
+              <label class="slskField">Bridge access token, if required<input id="slskBridgeToken" type="password" autocomplete="off" /></label>
+            </details>
+            <div class="slskSettingsActions">
+              <button id="slskSaveCfg" class="ghostbtn" type="button">Connect Soulseek</button>
+              <button id="slskClearCfg" class="ghostbtn" type="button">Use free music</button>
+            </div>
+          </div>
+          <p id="slskStatus" class="slskStatus" role="status" aria-live="polite">Starting music search…</p>
+          <button id="slskRetryBtn" class="ghostbtn chipbtn hidden" type="button">Retry connection</button>
+          <p id="slskEmpty" class="slskEmpty">Search for free music, or connect Soulseek for more results.</p>
+          <div id="slskResults" class="slskResults" aria-live="polite"></div>
+          <p id="slskLegal" class="slskLegal">Only download recordings you have permission to use.</p>
+        </section>
+        <div class="slskDivider">or play your own recording</div>
+
         <div id="dropzone" tabindex="0" role="button" aria-label="Drop or choose a music file">
           <div class="dropzoneInner">
             <span class="dropIcon" aria-hidden="true">&#9834;</span>

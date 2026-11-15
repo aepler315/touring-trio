@@ -181,7 +181,8 @@ test('direct downloads use the slsk-client 2.x download API and read the written
   assert.equal(got.filename, 'Björk – Jóga.flac');
   assert.equal(client.calls[0].user, 'peer');
   assert.equal(client.calls[0].file, '@@s\\A\\Björk – Jóga.flac');
-  assert.equal(client.calls[0].expectedSize, 10);
+  assert.equal(client.calls[0].size, 10);
+  assert.equal(Object.hasOwn(client.calls[0], 'expectedSize'), false);
   assert.ok(client.calls[0].signal instanceof AbortSignal);
 });
 

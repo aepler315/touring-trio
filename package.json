@@ -6,6 +6,7 @@
   "description": "Three musical performers touring layered procedural landscapes beside open water.",
   "scripts": {
     "start": "node tools/serve.js",
+    "start:soulseek": "node tools/soulseek-server.mjs",
     "review:touring": "node tools/touring-trio-review.mjs",
     "dev": "node tools/serve.js 8080",
     "archive": "node tools/archive-serve.mjs --open",

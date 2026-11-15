@@ -124,9 +124,6 @@
   "tools/soulseek-bridge.mjs": {
     "no-sparse-arrays": {
       "count": 1
-    },
-    "no-unused-vars": {
-      "count": 1
     }
   }
 }
