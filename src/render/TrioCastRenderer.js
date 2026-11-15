@@ -13,7 +13,7 @@ import { fillCastLights, groundGlowLights, characterGlowLight } from './LightFie
 import { styleDials } from './VisualStyle.js';
 import { VoyagePhase } from '../sim/SkyVoyage.js';
 
-const MIDIO_DRAW_SCALE = 1.3545; // 70% of the original stage figure, leaving the landscape legible.
+const MIDIO_DRAW_SCALE = 2.5; // Hero scale: bodies carry the composition, scenery sits behind.
 const MIDIO_CORE_LIFT_PX = 30 * MIDIO_DRAW_SCALE;
 
 export class TrioCastRenderer {
@@ -167,6 +167,12 @@ export class TrioCastRenderer {
       displaceMeshRadial(bodyBase, hub.x, hub.y, performer ? performer.modal : null),
       hub.x, hub.y, tSec, melt, 1,
     );
+
+    // The large glyph's tip stays above its actual support, including the
+    // ambient hover, modal deformation and transition tumble.
+    let bottom = pose.midioY - 3;
+    for (const v of bodyMesh.vertices) bottom = Math.max(bottom, applyTransform(v, transform).y);
+    transform.ty -= Math.max(0, bottom - (pose.midioY - 3));
 
     // Stellar under-glow (Midasus's own trick): a blurred, larger, additive
     // copy of the body drawn first so he reads like an instrument catching

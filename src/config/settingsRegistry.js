@@ -292,16 +292,16 @@ const GEOGRAPHIC_ONLY = { id: 'touringScene', is: false,
  */
 export const SETTINGS = Object.freeze([
   {
-    id: 'touringScene', url: 'touringScene', section: 'landscape', group: 'Touring Trio', tier: 'basic', maturity: 'experimental',
+    id: 'touringScene', url: 'touringScene', section: 'landscape', group: 'Touring Trio', tier: 'developer', maturity: 'diagnostic',
     label: 'Touring Trio stage', type: 'boolean', default: true,
-    description: 'Three performers travel beside open water, with layered painted ridges and a musical star canvas. Reload after changing this; switch off to compare the geographic landscape.',
+    description: 'The trio side scroller uses output-resolution wireframe bodies and foreground over pixel scenery. Engineering comparison only: switch off and reload to inspect the inherited landscape renderer.',
     persist: 'saved', storage: unified('touringScene'), lifecycle: 'reload',
   },
   // ---- Appearance
   {
     id: 'pixelGrid', url: 'pixelGrid', section: 'appearance', group: 'Resolution', tier: 'basic', maturity: 'stable',
     label: 'Pixel detail', type: 'enum', default: CINEMATIC_PIXEL_GRID,
-    description: 'The terrain pixel grid. Larger grids cost more GPU work; Detailed is four times Classic.',
+    description: 'The backdrop pixel grid. The trio and wireframe foreground keep full output resolution. Larger background grids cost more; Detailed is four times Classic.',
     options: [
       { value: 'classic', label: 'Classic — 320×180' }, { value: 'classicPlus', label: 'Classic+ — 400×225' },
       { value: 'medium', label: 'Medium — 480×270' }, { value: 'mediumPlus', label: 'Medium+ — 560×315' },

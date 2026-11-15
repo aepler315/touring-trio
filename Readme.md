@@ -1,22 +1,23 @@
 # Touring Trio
 
-A music visualizer with three performers touring beside open water. Layered
-procedural ground and ridges, a dancing skyline, a slow spectrum massif, a crystal
-space ridge and a star art canvas share the song's rhythm and heard clock.
+A music-driven side scroller starring Midio, Broshi and Midasus. Large futuristic
+wireframe performers travel over a crisp wireframe foreground, while pixel-art
+mountain ranges pan behind them. The trio carries the show; the land is scenery.
 
-This synthesis uses the current [Midio Pixel](https://github.com/aepler315/midio-pixel)
-engine and selected artwork from [Midio-5](https://github.com/aepler315/Midio-5)
-before elevation data entered playback. See the [layer comparison and source
-lineage](docs/touring-trio-lineage.md) for the individual revisions and choices.
-The [validation record](docs/touring-trio-validation.md) describes the rendered
-checkpoints, tests and measurement limits.
+[Midio Pixel](https://github.com/aepler315/midio-pixel) remains its own active
+repository and landscape visualizer. Touring Trio uses its engine and selected
+[Midio-5](https://github.com/aepler315/Midio-5) artwork, with independent product
+direction. The [source lineage](docs/touring-trio-lineage.md) records the original
+layer comparison; [trio-first rendering](docs/touring-trio-focus.md) records the
+current foreground/background split.
+
+Live at [touring-trio.onrender.com](https://touring-trio.onrender.com).
 
 This is an experimental project. Renderers, terrain, looks, cameras, worlds, defaults and performance policies can evolve with the current task. [Experimental development](docs/experimental-development.md) and [AGENTS.md](AGENTS.md) describe the workflow; old preservation lists and review holds do not freeze new work.
 
 Current presentation has one look, Cinematic, at five terrain grids from Classic (320×180) to Detailed (640×360, the default), with automatic quality and Fit/Integer preferences. The Pixel and Palette looks, palettes and dither were removed on November 10, 2026. Landscape combines pixel terrain with smooth sky, water and effects. Uniform is the current pixel sampling mode; old Depth selections migrate to it. These are implementation facts, not permanent design restrictions.
 
-Touring Trio is a separate repository. It has no inherited custom domain and
-does not configure an automatic production deployment.
+Touring Trio deploys independently to Render from this repository.
 
 Drop a song and watch the trio carry the music. Touring Trio is a
 browser music visualizer with moving landscapes and musical effects. Your
@@ -27,8 +28,9 @@ and structure drive the scenery. **Play a sample** plays the authored song
 Every song starts in the **Touring Trio stage**. Its camera stays at water level
 while depth layers scroll horizontally. No elevation packages or terrain GPU
 scene are prepared for this mode. The original three performers react to the
-recording. Disable **Touring Trio stage** in Settings and reload to compare the
-inherited geographic Landscape; this is an optional engineering comparison.
+recording. Bodies and the physical stage are stroked at output resolution; the
+background pixel detail never lowers their resolution. The inherited geographic
+renderer is retained only as an engineering comparison.
 
 The root app uses plain JavaScript modules and Web Audio, with Canvas 2D
 composition. The optional geographic mode retains **Range v2** WebGL2 scenery

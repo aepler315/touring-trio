@@ -1,0 +1,78 @@
+// Pixel scenery and physical bodies deliberately have different resolutions.
+// Paint directly into the final fit: no extra full-frame buffer or GPU scene.
+export const TOURING_SUPPORT_FRAC = .84;
+
+export function drawTouringForeground(ctx, fit, sim, cast, particleMul = 1) {
+  if (!sim?.touringTrio || !sim.trio) return false;
+  const w = sim.stageW || 1280, h = sim.stageH || 720;
+  const sx = fit.width / w, sy = fit.height / h;
+  const offset = h * TOURING_SUPPORT_FRAC - sim.stageAnchor.groundY;
+  ctx.save();
+  try {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.beginPath(); ctx.rect(fit.x, fit.y, fit.width, fit.height); ctx.clip();
+    ctx.setTransform(sx, 0, 0, sy, fit.x, fit.y);
+    // Lower the scenery's contrast behind the instruments, without dimming
+    // their luminous contours or the physical stage drawn after it.
+    const shade = ctx.createLinearGradient(0, 0, 0, h);
+    shade.addColorStop(0, 'rgba(4,10,24,.08)');
+    shade.addColorStop(.55, 'rgba(4,10,24,.25)');
+    shade.addColorStop(1, 'rgba(4,10,24,.55)');
+    ctx.fillStyle = shade; ctx.fillRect(0, 0, w, h);
+    ctx.setTransform(sx, 0, 0, sy, fit.x, fit.y + offset * sy);
+    paintStage(ctx, sim, w, h - offset);
+    cast.draw(ctx, sim, particleMul);
+    return true;
+  } finally { ctx.restore(); }
+}
+
+export function touringStageContour(trio, left, right) {
+  const points = [{ x: left, y: trio.groundAt(left) }];
+  // GroundField is piecewise constant. Retain both sides of each real
+  // boundary: a sloped render-only approximation would invent a new floor.
+  for (const slice of trio.ground?.slices || []) {
+    const x = slice.worldXStart - trio.worldX + trio.originX;
+    if (x <= left || x >= right) continue;
+    const y = Number.isFinite(slice.offset) && Number.isFinite(trio.ground.baseGroundY)
+      ? trio.ground.baseGroundY + slice.offset : trio.groundAt(x + 1e-7);
+    points.push({ x, y: points.at(-1).y }, { x, y });
+  }
+  points.push({ x: right, y: trio.groundAt(right) });
+  return points;
+}
+
+function paintStage(ctx, sim, w, bottom) {
+  const step = 48;
+  const worldX = sim.trio.worldX ?? sim.lerpState(1).worldX;
+  const phase = ((worldX % step) + step) % step;
+  const surface = x => sim.trio.groundAt(x);
+  const left = -step - phase, right = w + step;
+  const contour = touringStageContour(sim.trio, left, right);
+  const trace = (depth = 0) => {
+    for (let i = 0; i < contour.length; i++) {
+      const p = contour[i], y = p.y + (bottom - p.y) * depth;
+      if (i === 0) ctx.moveTo(p.x, y); else ctx.lineTo(p.x, y);
+    }
+  };
+  ctx.beginPath(); trace();
+  ctx.lineTo(right, bottom); ctx.lineTo(left, bottom); ctx.closePath();
+  const body = ctx.createLinearGradient(0, bottom - 160, 0, bottom);
+  body.addColorStop(0, 'rgba(6,18,30,.92)'); body.addColorStop(1, '#040a15');
+  ctx.fillStyle = body; ctx.fill();
+  ctx.save(); ctx.clip();
+  const rows = (sim.perf?.level ?? 0) >= 4 ? [0, .22, .58, 1] : [0, .09, .23, .46, .72, 1];
+  const yAt = (x, depth) => surface(x) + (bottom - surface(x)) * depth;
+  ctx.beginPath();
+  for (const depth of rows) trace(depth);
+  for (let x = left; x <= right; x += step) {
+    ctx.moveTo(x, surface(x)); ctx.lineTo(x, bottom);
+    for (let r = 1; r < rows.length; r++) {
+      ctx.moveTo(x, yAt(x, rows[r - 1])); ctx.lineTo(x + step, yAt(x + step, rows[r]));
+    }
+  }
+  ctx.strokeStyle = 'rgba(95,182,209,.24)'; ctx.lineWidth = .7; ctx.stroke();
+  ctx.restore();
+  // A crisp load-bearing edge, rather than a blurred shore.
+  ctx.beginPath(); trace();
+  ctx.strokeStyle = 'rgba(150,231,242,.7)'; ctx.lineWidth = 1.15; ctx.stroke();
+}

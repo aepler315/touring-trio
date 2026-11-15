@@ -41,7 +41,7 @@
               <span class="titleWord titleWordSuper">TOURING</span>
               <span class="titleWord titleWordMidio">TRIO</span>
             </h1>
-              <p class="titleTagline">Drop a song. Tour the water with three musical companions.</p>
+              <p class="titleTagline">Three wireframe performers. A world in motion.</p>
             <p class="titleSub">Play your recording or try the live sample. Tap <kbd>F</kbd>/<kbd>J</kbd> with the beat if you want to.</p>
           </div>
         </div>
@@ -153,7 +153,6 @@
 
         <div class="titleMeta">
           <p class="titleFlashNote">Contains flashing lights, camera shake, and sudden scene cuts.</p>
-          <p class="hint"><a href="./src/dev/view-discovery.html" target="_blank" rel="noopener">Scout landscape views</a> — browse real terrain and save your favorites.</p>
           <details id="titleSettings" class="settingsWell">
             <summary class="settingsSummary">Settings</summary>
             <!-- Generated from src/config/settingsRegistry.js by src/ui/SettingsPanel.js.
@@ -190,7 +189,7 @@
         <select id="videoExportFps"><option value="30">30 fps</option><option value="60">60 fps</option></select>
       </fieldset>
       <p id="videoExportSummary" class="hint"></p>
-      <p class="hint">H.264 video + AAC audio. Files stay on your device. Your current landscape and camera settings are used; output resolution is independent of terrain pixel detail.</p>
+      <p class="hint">H.264 video + AAC audio. Files stay on your device. The trio and foreground render at video resolution; pixel detail affects the backdrop.</p>
       <progress id="videoExportProgress" value="0" max="1" aria-label="Video export progress" hidden></progress>
       <p id="videoExportStatus" role="status" aria-live="polite">Load a song to export it.</p>
       <div class="videoExportActions"><button id="videoExportStart" type="button" class="ghostbtn">Render MP4</button><button id="videoExportCancel" type="button" class="ghostbtn" hidden>Cancel export</button><a id="videoExportDownload" class="ghostbtn" hidden>Save MP4</a></div>
@@ -226,7 +225,7 @@
           <input id="rangeSeek" type="range" min="0" max="1" step="0.1" value="0" aria-label="Song position in seconds" />
           <button id="rangeRestart" type="button" class="ghostbtn">Restart</button>
         </details>
-        <button id="displaySettingsBtn" class="ghostbtn" type="button" title="Settings: display, camera, landscape, performance and playback">Settings</button>
+        <button id="displaySettingsBtn" class="ghostbtn" type="button" title="Settings: display, backdrop, performance and playback">Settings</button>
         <button id="videoExportBtn" class="ghostbtn" type="button" title="Render the complete song as an MP4 with music">Export</button>
         <div id="detailControls" class="detailControls" role="group" aria-label="Pixel detail">
           <span id="detailLevel" class="detailLevel" aria-live="polite">Classic</span>

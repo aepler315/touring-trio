@@ -83,7 +83,7 @@ const TONGUE_COOLDOWN_MS = 350;
 // stretches, so low-intensity sections still feel alive.
 const TAIL_BASE_HZ = 1.3, TAIL_CALM_HZ = 0.32;
 const TAIL_BASE_DEG = 9, TAIL_CALM_DEG = 18;
-const DRAW_SCALE = 1.505; // 70% of the original figure; physics keeps the mesh's local span.
+const DRAW_SCALE = 2.8; // Hero wireframe scale; support lift follows the transformed glyph.
 const GLYPH_POINTS = [BROSHI_BODY, BROSHI_HEAD, BROSHI_JAW, BROSHI_EYE, BROSHI_TAIL].flatMap(mesh => mesh.vertices);
 const WEAVE_PX = 6;      // predatory side-to-side drift while trailing
 // Free roaming (the Trio: see TrioWander): crossing Midio is a leapfrog
@@ -967,7 +967,14 @@ export class Broshi {
     const sy = DRAW_SCALE * this.squashY * this._swell * this._discScaleY;
     const sin = Math.sin(rot), cos = Math.cos(rot);
     let bottom = 0;
-    for (const v of GLYPH_POINTS) bottom = Math.max(bottom, v.x * sx * sin + v.y * sy * cos);
+    const transform = { rot, scaleX: sx, scaleY: sy, rotX: this._tumbleRotX || 0, rotY: this._tumbleRotY || 0 };
+    for (const v of GLYPH_POINTS) bottom = Math.max(bottom, applyTransform(v, transform).y);
+    const jaw = BROSHI_JAW.vertices[1];
+    bottom = Math.max(bottom, applyTransform({ x: jaw.x, y: jaw.y + this.jawOpen * 10 }, transform).y);
+    const [base, tip] = BROSHI_TAIL.vertices;
+    const a = this.tailAngle * Math.PI / 180, dx = tip.x - base.x, dy = tip.y - base.y;
+    bottom = Math.max(bottom, applyTransform({ x: base.x + dx * Math.cos(a) - dy * Math.sin(a),
+      y: base.y + dx * Math.sin(a) + dy * Math.cos(a) }, transform).y);
     if (this._discWings > .02) {
       for (const x of [-48, 0, 48]) for (const y of [-42, 10]) {
         bottom = Math.max(bottom, DRAW_SCALE * (x * sin + y * cos));

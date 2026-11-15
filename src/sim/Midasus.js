@@ -19,7 +19,7 @@ const SILENCE_MS = 800;
 const BLEND_SEC = 0.4;
 const KP = 90, KD = 12;
 const SNAP = 0.70;
-const DRAW_SCALE = 3.78; // 70% of the original figure, keeping her flight in the shared landscape.
+const DRAW_SCALE = 6.5; // Hero wireframe scale; the flight remains in shared stage coordinates.
 const BANK_GAIN = 0.0016, BANK_MAX = 0.6; // she rolls into her darts
 const SLASH_LIFE_SEC = 0.18;
 // Pirouette rate limit: a full 320ms roll on every vel>0.85 note meant a

@@ -1,3 +1,4 @@
+import { drawTouringForeground } from './TouringForeground.js';
 import { createRenderer } from './WebGLRenderer.js';
 import { PixelPresentation, compositePixelFrame, fitPixelRect } from './PixelPresentation.js';
 import { pixelRenderPolicy } from './PixelRenderPolicy.js';
@@ -162,8 +163,10 @@ export class PresentingRenderer {
     // Optical effects and HUD draw after the completed Landscape composite.
     const postEffects = !!manager?.world && typeof scene.drawDeferredPostEffects === 'function';
     scene.deferPostEffects = postEffects;
+    const trioForeground = !!sim.touringTrio && !!sim.trio;
+    scene.deferTrioForeground = trioForeground;
     this.output.qualityLevel = sim?.perf?.level ?? 0;
-    const separate = hybridSky || waterOverlay || postEffects || smoothEffects || crestOverlay;
+    const separate = hybridSky || waterOverlay || postEffects || smoothEffects || crestOverlay || trioForeground;
     let source = this.output.beginFrame({ separate });
     const fallbackRung = growth ? Math.min(growth.rung, qualityRung, this._growthRungLimit, this._lastGrowthRung) : null;
     if (!source && growth && this.output.diagnostics.frame.reason === 'allocation-denied'
@@ -188,7 +191,7 @@ export class PresentingRenderer {
     if (manager) manager.outputSkyLayer = skyFit ? { stageImage: (stage) => this._skyLayerFor(manager, skyFit, stage) } : null;
     // Scene captures (opening assembly, freeze, highlight reel) take the
     // finished composite, smooth sky and water included.
-    scene.deferSceneCaptures = hybridSky || waterOverlay || postEffects || smoothEffects || crestOverlay || preparing;
+    scene.deferSceneCaptures = hybridSky || waterOverlay || postEffects || smoothEffects || crestOverlay || trioForeground || preparing;
     scene.pixelPolicy = pixelRenderPolicy({ ...this.output.presentation, runtimeGrid: growth ? this.output.grid : null });
     this.inner.presentationPixelated = this.output.presentation.pixelated;
     if (range) { range.pixelated = !!this.output.presentation.pixelated; range.pixelPolicy = scene.pixelPolicy; range.cinematicPixel = cinematicPixel; }
@@ -229,7 +232,12 @@ export class PresentingRenderer {
     const prepare = crestOverlay && typeof range.prepareCrestGrid === 'function' ? (args) => range.prepareCrestGrid(args) : null;
     const result = this.output.finishFrame({ background, water, effects, prepare, crest, shore, terrain });
     if (growth && result?.presented) this._lastGrowthRung = Math.max(0, this._growthPlan.grids.indexOf(this.output.grid));
-    const post = postEffects ? (ctx, fit) => scene.drawDeferredPostEffects(ctx, fit) : null;
+    const foreground = trioForeground
+      ? (ctx, fit) => drawTouringForeground(ctx, fit, sim, scene.trioCast, sim.perf?.particleMul ?? 1) : null;
+    const post = (postEffects || foreground) ? (ctx, fit) => {
+      if (foreground) foreground(ctx, fit);
+      if (postEffects) scene.drawDeferredPostEffects(ctx, fit);
+    } : null;
     if (result?.presented && post) {
       try {
         const fit = fitPixelRect(source.width, source.height, this.canvas.width, this.canvas.height, this.output.presentation.scaling);
@@ -279,7 +287,7 @@ export class PresentingRenderer {
     const policy = pixelRenderPolicy(this.output.presentation);
     scene.canvas = stage; scene.ctx = stage.getContext('2d');
     scene.pixelPolicy = pixelRenderPolicy({ pixelated: false });
-    scene.deferPostEffects = false; scene.deferSceneCaptures = preparing;
+    scene.deferPostEffects = false; scene.deferTrioForeground = false; scene.deferSceneCaptures = preparing;
     this.inner.presentationPixelated = false;
     manager.directFullResolution = true; manager.highResolutionSky = true;
     manager.highResolutionMidEffects = false; manager.midEffectsOutputSize = null;

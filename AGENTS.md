@@ -1,13 +1,20 @@
 # Touring Trio engineering
 
-Touring Trio is a synthesis of historical procedural Midio-5 artwork and the
-current Midio Pixel engine. Start with [the source comparison](docs/touring-trio-lineage.md).
-The default `touringScene` has the original three performers, painted procedural
-terrain and a fixed water-level side-scrolling camera. It must not prepare DEM
-profiles or a terrain GPU scene. The geographic mode remains optional when the
-touring stage is disabled. Historical statements below about retired performers
-or geography describe the inherited Midio Pixel mode, not Touring Trio's scope.
+Touring Trio is the trio side scroller. Midio Pixel remains a separate, active
+repository and landscape product; do not replace it or edit it as part of Trio work.
+The three performers and physical foreground own the composition, with a large,
+futuristic wireframe style drawn at output resolution. Pixel-art mountain ranges
+pan horizontally behind them. Geography is welcome as backdrop material; it must
+not turn the product back into a landscape viewer. The water-level side view stays
+fixed, and heard time controls horizontal travel. Keep scenery and physical support
+separate, while using one shared support curve for bodies and the foreground mesh.
+The current background uses procedural profiles; it prepares no DEM or terrain GPU
+scene. `touringScene=0` is an inherited engineering comparison, not another product
+mode to promote. Historical statements below about retired performers or geography
+describe the parent Midio Pixel mode, not Touring Trio's scope.
 
+See [the source comparison](docs/touring-trio-lineage.md) and
+[the trio-first correction](docs/touring-trio-focus.md).
 Music constructs cinematic pixel landscapes from geographic terrain. Current
 source and the current task govern implementation; [experimental development](docs/experimental-development.md)
 authorizes deliberate evolution. Older plans and review holds describe their own

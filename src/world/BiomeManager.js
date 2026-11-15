@@ -3278,19 +3278,15 @@ export class BiomeManager {
     // The physical terrain and lake fill the frame. Never lay a fixed
     // ground bar over them, including during arrival or legacy fallback.
     // Physics still uses GroundField, but it has no painted receivers.
-    if (this.touringTrio) {
-      this._drawGround(ctx, groundCanvas, worldX, originX, A, B, t, tint);
-      this._drawTerrainFooting(ctx, groundCanvas, worldX, originX, A, B, t);
-    } else {
-      this._groundReceivers = null;
-      this._lakeReflectGroundY = null;
-    }
+    // Touring physical surfaces are vector meshes in the output compositor.
+    this._groundReceivers = null;
+    this._lakeReflectGroundY = null;
     // The inhabited shore paints over the bottom third after this pass, so
     // the Renderer draws the flood itself, above the shore, when deferred.
-    if (!this.rangePresentation?.hasViewComposition) this._drawFlood(ctx, groundCanvas);
+    if (!this.touringTrio && !this.rangePresentation?.hasViewComposition) this._drawFlood(ctx, groundCanvas);
     // In FRONT of the ground: as the camera pulls back, the near water comes
     // into frame and the strip they run along turns out to be an isthmus.
-    if (!this.rangePresentation?.hasViewComposition) this._drawForegroundSwell(ctx, groundCanvas, worldX, A, B, t);
+    if (!this.touringTrio && !this.rangePresentation?.hasViewComposition) this._drawForegroundSwell(ctx, groundCanvas, worldX, A, B, t);
     if (this._rangeMidEffects?.frame && ctx.getTransform) {
       const m = ctx.getTransform();
       this._rangeMidTransition = { transform: [m.a, m.b, m.c, m.d, m.e, m.f],
@@ -6880,7 +6876,7 @@ export class BiomeManager {
         for (const y of ridge.ridgeYs || []) if (y < min) min = y;
         ridge._touringReliefFrac = Math.max(.05, 1 - min / strip.height);
       }
-      const depthRelief = { L2: .34, L3: .25, L4: .17, L5: .08 }[layerKey] || .08;
+      const depthRelief = { L2: .22, L3: .16, L4: .10, L5: .05 }[layerKey] || .08;
       return canvas.height * depthRelief * Math.max(.88, Math.min(1.16, heightMul || 1))
         / (ridge?._touringReliefFrac || .5);
     }

@@ -30,7 +30,7 @@ Lifecycle: when a change reaches a running page.
 | `buildDetail` | Build pixel detail | `1`, `0` | `on` | Live | yes | Saved in this browser when changed in Settings; a URL value lasts for the visit |
 | `scaling` | Scaling | `fit`, `integer` | `fit` | Live | yes | Saved in this browser when changed in Settings; a URL value lasts for the visit |
 
-- `pixelGrid` — The terrain pixel grid. Larger grids cost more GPU work; Detailed is four times Classic.
+- `pixelGrid` — The backdrop pixel grid. The trio and wireframe foreground keep full output resolution. Larger background grids cost more; Detailed is four times Classic.
 - `buildDetail` — Start at Classic pixels and sharpen to Detailed as the mountains rise. Choosing a fixed Pixel detail turns this off. Inactive unless: The terrain-only pixel experiment draws at a fixed grid. The voxel pilot draws at a fixed grid. The Touring Trio stage has a fixed water-level camera. Disable Touring Trio stage and reload to use geographic terrain and camera controls.
 - `scaling` — Fit fills the window and keeps the aspect. Integer uses evenly sized screen pixels, with borders when needed. Fullscreen always covers.
 
@@ -80,11 +80,11 @@ Lifecycle: when a change reaches a running page.
 
 | Parameter | Setting | Values | Default | Lifecycle | In Settings | Persistence |
 | --- | --- | --- | --- | --- | --- | --- |
-| `touringScene` | Touring Trio stage | `1`, `0` | `on` | Reload | yes | Saved in this browser when changed in Settings; a URL value lasts for the visit |
+| `touringScene` | Touring Trio stage | `1`, `0` | `on` | Reload | yes (developer) | Saved in this browser when changed in Settings; a URL value lasts for the visit |
 | `landDance` | Land dance | 0–1 | `1` | Live | yes (advanced) | Saved in this browser when changed in Settings; a URL value lasts for the visit |
 | `rangeView` | Force a landscape view | text matching `^[A-Za-z0-9._-]{1,80}$` | automatic | Renderer restart | yes (developer) | Not saved; kept in the address bar so a reload or shared link reproduces it |
 
-- `touringScene` — Three performers travel beside open water, with layered painted ridges and a musical star canvas. Reload after changing this; switch off to compare the geographic landscape.
+- `touringScene` — The trio side scroller uses output-resolution wireframe bodies and foreground over pixel scenery. Engineering comparison only: switch off and reload to inspect the inherited landscape renderer.
 - `landDance` — How strongly the music moves ridges and drainages. 0 keeps the land still between growth steps. URL rule: `on` or empty is 1, `off` is 0, numbers clamp to 0–1, other text is 1. Inactive unless: Needs the 3D landscape renderer (Diagnostics → Engineering controls → Landscape renderer). The Touring Trio stage has a fixed water-level camera. Disable Touring Trio stage and reload to use geographic terrain and camera controls.
 - `rangeView` — Play every landscape against one catalog view instead of the song's own matches. Diagnostic: songs no longer choose their scenery. Inactive unless: Needs the 3D landscape renderer (Diagnostics → Engineering controls → Landscape renderer). The Teton highway tour forces its own view. The Touring Trio stage has a fixed water-level camera. Disable Touring Trio stage and reload to use geographic terrain and camera controls.
 

@@ -29,7 +29,7 @@ test('touring landscape builds the original musical performers on its shared pro
     assert.equal(sim.biomes.terrainProfiles, null);
     assert.equal(sim.biomes.songTerrain, null);
     assert.equal(sim.biomes.touringTrio, true);
-    assert.equal(sim.stageAnchor.groundY, 720 * .915);
+    assert.equal(sim.stageAnchor.groundY, 720 * .84);
     let jump = 0, hop = 0, flight = 0;
     const start = { ...sim.trio.midasus.p };
     for (let t = 0; t <= 3000; t += 50) {
@@ -96,7 +96,7 @@ test('the restored cast renderer paints the three musical meshes', async () => {
 });
 
 test('touring ground and cast share the visible bottom support after overscan and output scaling', () => {
-  for (const [scale, wantX, wantY] of [[1, 435.2, 658.8], [1.5, 652.8, 988.2]]) {
+  for (const [scale, wantX, wantY] of [[1, 435.2, 604.8], [1.5, 652.8, 907.2]]) {
     let tx = 0, ty = 0;
     const ctx = { setTransform(_a, _b, _c, _d, e, f) { tx = e; ty = f; },
       translate(x, y) { tx += x * scale; ty += y * scale; }, rotate() {} };

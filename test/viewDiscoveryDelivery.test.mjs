@@ -45,9 +45,9 @@ test('the shipped review queue loads with every preview and reference reachable'
   }
 });
 
-test('the app exposes the reviewer without importing discovery into music playback', async () => {
+test('the inherited geography reviewer stays available without promoting it in the trio app', async () => {
   const [index, main] = await Promise.all(['index.html', 'src/main.js'].map(p => fs.readFile(new URL(p, root), 'utf8')));
-  assert.match(index, /href="\.\/src\/dev\/view-discovery\.html"/);
+  assert.doesNotMatch(index, /href="\.\/src\/dev\/view-discovery\.html"/);
   assert.doesNotMatch(main, /view-discovery/);
   await fs.access(new URL('src/dev/view-discovery.html', root));
 });

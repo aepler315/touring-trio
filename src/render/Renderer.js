@@ -1,3 +1,4 @@
+import { drawTouringForeground, TOURING_SUPPORT_FRAC } from './TouringForeground.js';
 import { CanvasBuffers } from './CanvasResidency.js';
 import { drawPixelGlow, pixelHeatOffset } from './PixelEffects.js';
 import { TrioCastRenderer } from './TrioCastRenderer.js';
@@ -143,7 +144,7 @@ export function presentationCamera(camera, presentation, biomes) {
  * drawing transform: physics, pool geometry and reflection contacts keep
  * their original coordinates and therefore move together. */
 export function groundPresentationOffsetY(presentation, biomes, height, supportY) {
-  if (biomes?.touringTrio && Number.isFinite(supportY)) return height * .915 - supportY + SHAKE_MARGIN_PX;
+  if (biomes?.touringTrio && Number.isFinite(supportY)) return height * TOURING_SUPPORT_FRAC - supportY + SHAKE_MARGIN_PX;
   const weight = glacialViewWeight(presentation, biomes);
   if (!weight || !Number.isFinite(supportY)) return 0;
   return weight * Math.max(0, Math.min(height * 0.22, height * 0.915 - supportY + SHAKE_MARGIN_PX));
@@ -396,12 +397,12 @@ export class Renderer {
         hits: recentConductorHits(sim.conductor?.timeline, sim.heardTimeMs ?? sim.timeMs),
         quality: perf?.level ?? 0 });
     }
-    if (sim.trio) this.trioCast.draw(ctx, sim, particleMul);
+    if (sim.trio && !sim.touringTrio) this.trioCast.draw(ctx, sim, particleMul);
     // drawForeground (the L7 veil + near-field occluders, NearField.js)
     // before fracture: the cracks are the screen's own glass fracturing,
     // so they belong on top of every world layer, near-field props included
     // -- not occluded by something the world itself is drawing.
-    if (biomeManager) biomeManager.drawForeground(ctx, groundView.stage, pose.worldX, perf ? perf.veilEnabled : true);
+    if (biomeManager && !sim.touringTrio) biomeManager.drawForeground(ctx, groundView.stage, pose.worldX, perf ? perf.veilEnabled : true);
     // Glass cracks removed: the progressive fracture and its terminal
     // shatter are gone at the request of the design. The ENGINE stays --
     // CodaDirector, NoteChart and the film finish all hang off
@@ -410,6 +411,7 @@ export class Renderer {
     // draws anything.
 
     ctx.restore(); // camera transform
+    if (sim.touringTrio && !this.deferTrioForeground) drawTouringForeground(ctx, outputFit, sim, this.trioCast, particleMul);
 
     // Post FX that sample the pixel buffer need identity transform + full
     // physical canvas size (bloom / retro / freeze capture).

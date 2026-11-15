@@ -30,7 +30,7 @@ test('water-level camera is fixed while horizontal travel follows heard time', (
   assert.equal(b.worldX, 14080);
   assert.equal(a.waterlineY, b.waterlineY);
   assert.equal(a.eyeHeight, 0);
-  assert.equal(a.groundY, 720 * .915);
+  assert.equal(a.groundY, 720 * .84);
   for (const key of ['shakeX', 'shakeY', 'roll']) assert.equal(b[key], 0);
   assert.equal(b.zoom, 1);
   assert.deepEqual(touringCameraAt(64000), b, 'seeking directly reconstructs the same pose');
