@@ -1,10 +1,11 @@
 import { hexLerp } from '../utils/color.js';
+import { TOURING_RANGES, selectTouringRange, touringRangeRoute } from './TouringRangeCatalog.js';
 
-const SOURCE_CHECKSUM = '410a076df6025bb165b14afa7983e962ddf46e681b82162041f01ec1bc83443c';
-const loadTetonScan = () => import('./terrain/ranges/tetons.js');
-let cachedRange = null;
+// Keep only two decoded geographic profiles, not one object/buffer per song.
+// An adopted timeline owns its selected profile and route for replay/export.
+const profileCache = new Map();
 
-export function createTouringRange(raw) {
+export function createTouringRange(raw, descriptor = TOURING_RANGES[0]) {
   const scan = raw?.layers?.L2;
   if (raw?.version !== 1 || !scan || !(scan.spacingM > 0) || !Number.isFinite(scan.spacingM)
     || !scan.angles || scan.angles.length < 2 || scan.angles.length > 16384
@@ -15,31 +16,52 @@ export function createTouringRange(raw) {
     if (!Number.isFinite(angle)) throw Error('Invalid touring skyline sample');
     return Math.max(0, Math.min(1, (angle - scan.angleMin) / span));
   });
-  return Object.freeze({ id: 'tetons', name: 'Teton Range', region: 'Wyoming, USA', units,
+  const { id, name, region } = descriptor;
+  return Object.freeze({ id, name, region, units,
     lengthM: (units.length - 1) * scan.spacingM, spacingM: scan.spacingM,
     source: raw.meta.source, sourceChecksum: raw.meta.sourceChecksum,
     divides: sourceDivides(units),
-    caption: Object.freeze({ rows: [{ label: 'Pixel backdrop', name: 'Teton Range', region: 'Wyoming, USA' }],
+    caption: Object.freeze({ rows: [{ label: 'Pixel backdrop', name, region }],
       stats: 'Scanned skyline · artistic spurs and shore · horizontal pan',
       credit: 'Elevation source: Mapzen / AWS Terrain Tiles (Terrarium)' }),
   });
 }
 
-export async function loadTouringRange(load = loadTetonScan) {
-  if (load === loadTetonScan && cachedRange) return cachedRange;
+async function loadProfile(descriptor, load) {
+  if (!load && profileCache.has(descriptor.id)) {
+    const range = profileCache.get(descriptor.id);
+    profileCache.delete(descriptor.id); profileCache.set(descriptor.id, range);
+    return range;
+  }
   try {
-    const raw = (await load()).default;
-    if (raw?.meta?.sourceChecksum !== SOURCE_CHECKSUM) return null;
-    const range = createTouringRange(raw);
-    if (load === loadTetonScan) cachedRange = range;
+    const raw = (await (load ? load(descriptor) : descriptor.load())).default;
+    if (raw?.meta?.sourceChecksum !== descriptor.sourceChecksum || raw?.meta?.source !== descriptor.source) return null;
+    const range = createTouringRange(raw, descriptor);
+    if (range.units.length !== descriptor.stations || range.spacingM !== 30) return null;
+    if (!load) {
+      profileCache.delete(descriptor.id); profileCache.set(descriptor.id, range);
+      while (profileCache.size > 2) profileCache.delete(profileCache.keys().next().value);
+    }
     return range;
   } catch { return null; }
 }
 
+// The original unseeded Teton route remains available for engineering captures.
+export function loadTouringRange(load = null) {
+  return loadProfile(TOURING_RANGES[0], load);
+}
+
+export async function loadTouringRangeForSeed(seed, load = null) {
+  const range = await loadProfile(selectTouringRange(seed), load);
+  return range ? Object.freeze({ ...range, route: touringRangeRoute(seed) }) : null;
+}
+
 export function rangePanAt(range, timeMs, durationMs) {
   const progress = Number.isFinite(timeMs) && durationMs > 0 ? Math.max(0, Math.min(1, timeMs / durationMs)) : 0;
-  const last = range.units.length - 1, span = last * .38;
-  const start = (last - span) * progress;
+  const route = range.route;
+  const last = range.units.length - 1, span = last * (route?.spanFrac ?? .38);
+  const travel = route ? route.fromFrac + (route.toFrac - route.fromFrac) * progress : progress;
+  const start = (last - span) * travel;
   return { start, end: start + span, span, progress };
 }
 

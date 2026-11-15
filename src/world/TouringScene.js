@@ -1,7 +1,7 @@
 // The trio owns the physical stage; pixel ranges are a backdrop. Its water-level eye
 // stays still; only horizontal song travel moves the depth layers.
 import { appSettings } from '../config/appSettings.js';
-import { loadTouringRange } from './TouringRangeBackdrop.js';
+import { loadTouringRange, loadTouringRangeForSeed } from './TouringRangeBackdrop.js';
 
 export function touringSceneEnabled() { return appSettings().initial.touringScene !== false; }
 
@@ -16,10 +16,11 @@ export function touringRangeMode(requested, enabled = touringSceneEnabled()) {
   return enabled ? { ...requested, mode: 'legacy', tour: null, shots: false, forcedViewId: null } : requested;
 }
 
-export async function prepareTouringTerrain(load, enabled = touringSceneEnabled(), loadBackdrop = loadTouringRange) {
+export async function prepareTouringTerrain(load, enabled = touringSceneEnabled(), loadBackdrop = loadTouringRange, seed = undefined) {
   if (!enabled) return load();
   try {
-    const touringBackdrop = await loadBackdrop();
+    const loader = loadBackdrop === loadTouringRange && Number.isFinite(seed) ? loadTouringRangeForSeed : loadBackdrop;
+    const touringBackdrop = await loader(seed);
     return touringBackdrop ? { touringBackdrop, allLoaded: true } : null;
   } catch { return null; }
 }

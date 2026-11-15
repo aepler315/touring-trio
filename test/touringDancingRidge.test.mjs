@@ -12,7 +12,7 @@ test('the dancing ridge is a bounded continuous body beside the water, not anoth
   assert.ok(geom.pts.length > 48 && geom.pts.length <= 161);
   for (const p of geom.pts) {
     assert.ok(Number.isFinite(p.y));
-    assert.ok(p.y > viewport.height * .46 && p.y < viewport.height * .55);
+    assert.ok(p.y > viewport.height * .44 && p.y < viewport.height * .55);
     assert.ok(p.y < p.shoreY);
   }
   assert.ok(Math.max(...geom.pts.map(p => p.y)) - Math.min(...geom.pts.map(p => p.y)) > 12);
@@ -39,18 +39,24 @@ test('kick and groove deform the same local ridge while the shore remains fixed'
   assert.ok(Math.max(...displacements) - Math.min(...displacements) > 1);
 });
 
-test('measured skyline notches survive as a supporting ridge without covering the actual range', () => {
-  const sourceCrest = Array.from({ length: 161 }, (_, i) => ({ x: i * 8,
-    y: 720 * (.408 + .095 * Math.sin(i * .13) + .012 * Math.sin(i * 1.7)) }));
+test('supporting ridge has its own shape instead of a reduced duplicate of the distant skyline', () => {
+  const crestA = Array.from({ length: 161 }, (_, i) => ({ x: i * 8, y: 720 * (.22 + .04 * Math.sin(i * .13)) }));
+  const crestB = Array.from({ length: 161 }, (_, i) => ({ x: i * 8, y: 720 * (.28 + .05 * Math.sin(i * .37 + 1)) }));
+  const a = touringDancingRidgeGeometry(viewport, { ...music, seed: 315, sourceCrest: crestA });
+  const b = touringDancingRidgeGeometry(viewport, { ...music, seed: 315, sourceCrest: crestB });
+  assert.deepEqual(a, b, 'a far skyline that clears the near ridge cannot clone its peaks into it');
+  const otherSong = touringDancingRidgeGeometry(viewport, { ...music, seed: 95324, sourceCrest: crestA });
+  assert.notDeepEqual(a.pts.map(p => p.y), otherSong.pts.map(p => p.y));
+  assert.ok(Math.max(...a.pts.map(p => p.y)) - Math.min(...a.pts.map(p => p.y)) > 30);
+});
+
+test('near musical ridge respects the distant crest visibility ceiling and the shared shore', () => {
+  const sourceCrest = Array.from({ length: 161 }, (_, i) => ({ x: i * 8, y: 720 * (.44 + .07 * Math.sin(i * .13)) }));
   const geom = touringDancingRidgeGeometry(viewport, { ...music, sourceCrest });
-  for (const [i, p] of geom.pts.entries()) assert.ok(p.y >= sourceCrest[i].y + 7.2 - 1e-9);
-  const range = Math.max(...geom.pts.map(p => p.y)) - Math.min(...geom.pts.map(p => p.y));
-  assert.ok(range > viewport.height * .075, `expected deeply notched relief, got ${range}`);
-  let corners = 0;
-  for (let i = 1; i < geom.pts.length - 1; i++) {
-    if ((geom.pts[i].y - geom.pts[i - 1].y) * (geom.pts[i + 1].y - geom.pts[i].y) < 0) corners++;
+  for (const [i, p] of geom.pts.entries()) {
+    assert.ok(p.y >= sourceCrest[i].y + 7.2 - 1e-9);
+    assert.ok(p.y < p.shoreY);
   }
-  assert.ok(corners > 20, `source serrations should not turn into broad sine humps (${corners})`);
 });
 
 test('ridge drawing uses one filled volume and a restrained crest, without bitmap or triangle work', () => {

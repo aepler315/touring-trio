@@ -1537,7 +1537,7 @@ function offerWorldsThenStart(data, extra = {}) {
     // A composed range gets a bounded wait (SONG_RANGE_WAIT_MS) so the home
     // terrain is always ready by BIOME_WAIT_MS; exports wait for all of it.
     pendingForRange.terrainReady = prepareTouringTerrain(() => prepareSongTerrain(profile, seed, undefined,
-      { ...(exporting ? { songRangeWaitMs: Infinity } : {}), signature })).then((terrain) => {
+      { ...(exporting ? { songRangeWaitMs: Infinity } : {}), signature }), touringSceneEnabled(), undefined, seed).then((terrain) => {
       if (terrain?.signaturePerformance) terrain.signaturePerformance = {
         ...terrain.signaturePerformance, sourceSha256: data.sourceSha256 || null,
       };

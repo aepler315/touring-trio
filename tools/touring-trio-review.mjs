@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { snapshotSource, serveSnapshot, sha256 } from './lib/visual-evaluation-server.mjs';
 import { seedBrowserConstruction, installSeedReceiver } from './lib/landscape-browser.mjs';
 import { blankFrame } from './lib/visual-evaluation.mjs';
+import { TOURING_RANGES } from '../src/world/TouringRangeCatalog.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const REVIEW_TIMES_MS = Object.freeze([8000, 64000, 180000, 340000, 500000]);
@@ -66,13 +67,22 @@ export function reviewProblems(run) {
     const at = `${frame.timeMs} ms`;
     if (frame.blank) problems.push(`blank frame at ${at}`);
     if (run.mode === 'target') {
+      if (frame.midioBounds && !frame.midioBounds.visible) problems.push(`rendered Midio is offscreen or invalid at ${at}`);
       for (const name of ['midio', 'midasus', 'broshi']) if (!frame.actors?.[name]) problems.push(`missing ${name} draw at ${at}`);
       if (frame.terrainProfiles || frame.songTerrain) problems.push(`real terrain profiles instantiated at ${at}`);
-      if (frame.backdrop?.id !== 'tetons') problems.push(`missing real Teton backdrop at ${at}`);
+      const source = TOURING_RANGES.find(range => range.id === frame.backdrop?.id);
+      if (!source) problems.push(`missing real range backdrop at ${at}`);
+      else if (frame.backdrop.sourceChecksum !== source.sourceChecksum) problems.push(`unverified range source at ${at}`);
       if (frame.backdrop?.stripSets) problems.push(`unused mountain strip bitmaps at ${at}`);
     }
     const r = frame.residency;
     if (r && (r.overcommits || r.liveBytes + r.pendingBytes > r.budgetBytes)) problems.push(`graphics overcommit at ${at}`);
+  }
+  if (run.mode === 'target' && run.skylineRequests?.length) {
+    const expected = new Set((run.frames || []).map(frame => `/src/world/terrain/ranges/${frame.backdrop?.id}.js`));
+    if (expected.size !== 1 || run.skylineRequests.length !== 1 || !expected.has(run.skylineRequests[0])) {
+      problems.push('unexpected or duplicate skyline payloads');
+    }
   }
   for (const seek of run.seekChecks || []) if (!seek.equalPixels || !seek.equalState) problems.push(`nondeterministic cold seek at ${seek.timeMs} ms`);
   return problems;
@@ -171,7 +181,7 @@ async function captureFrame(page, timeMs, args) {
     // The image inspection read is deliberately outside operation counters.
     const thumbnail = [...ctx.getImageData(0, 0, 64, 36).data];
     const pngData = canvas.toDataURL('image/png').split(',')[1];
-    let actorPngData = null;
+    let actorPngData = null, midioBounds = null;
     if (cast && actorView) {
       // A transparent ground-pass reference, after the measured frame. It
       // deliberately omits the deep-sky voyage, which belongs to the full
@@ -181,11 +191,30 @@ async function captureFrame(page, timeMs, args) {
       actorCtx.setTransform(...actorView.matrix.map(value => value * scale));
       actorCtx.globalAlpha = actorView.alpha; actorCtx.globalCompositeOperation = actorView.composite;
       const savedCount = cast.drawCount, savedDraw = cast.lastDraw;
+      const originalMidioDraw = cast._drawMidio;
+      if (typeof originalMidioDraw === 'function') cast._drawMidio = function (target, ...args) {
+        const move = target.moveTo, line = target.lineTo;
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, points = 0, finite = true;
+        const record = (x, y) => {
+          const m = target.getTransform(), px = m.a * x + m.c * y + m.e, py = m.b * x + m.d * y + m.f;
+          if (!Number.isFinite(px) || !Number.isFinite(py)) { finite = false; return; }
+          minX = Math.min(minX, px); maxX = Math.max(maxX, px);
+          minY = Math.min(minY, py); maxY = Math.max(maxY, py); points++;
+        };
+        target.moveTo = function (x, y) { record(x, y); return move.call(this, x, y); };
+        target.lineTo = function (x, y) { record(x, y); return line.call(this, x, y); };
+        try { return originalMidioDraw.call(this, target, ...args); }
+        finally {
+          target.moveTo = move; target.lineTo = line;
+          midioBounds = { minX, minY, maxX, maxY, points, finite,
+            visible: finite && points > 0 && maxX > 0 && maxY > 0 && minX < width && minY < height };
+        }
+      };
       try { cast.draw(actorCtx, sim, 1, actorView.presentation); }
-      finally { cast.drawCount = savedCount; cast.lastDraw = savedDraw; }
+      finally { cast._drawMidio = originalMidioDraw; cast.drawCount = savedCount; cast.lastDraw = savedDraw; }
       actorPngData = isolated.toDataURL('image/png').split(',')[1];
     }
-    return { timeMs, actualTimeMs: clock.timeMs, redrawWallMs, operations, actors,
+    return { timeMs, actualTimeMs: clock.timeMs, redrawWallMs, operations, actors, midioBounds,
       terrainProfiles: Object.keys(mgr.terrainProfiles || {}).length, songTerrain: !!mgr.songTerrain,
       backdrop: mgr.touringRangeDraw ? { ...mgr.touringRangeDraw,
         sourceChecksum: mgr.touringBackdrop?.sourceChecksum, sourceSamples: mgr.touringBackdrop?.units.length,
@@ -233,7 +262,7 @@ async function reviewSource(browser, source, mode, args, out, installCounters) {
     const origin = new URL(server.url).origin;
     await context.route('**/*', route => {
       const url = new URL(route.request().url());
-      if (mode === 'target' && url.pathname === '/src/world/terrain/ranges/tetons.js') run.skylineRequests.push(url.pathname);
+      if (mode === 'target' && TOURING_RANGES.some(range => url.pathname === `/src/world/terrain/ranges/${range.id}.js`)) run.skylineRequests.push(url.pathname);
       else if (isTerrainPayload(url.href)) run.terrainRequests.push(url.pathname);
       if (url.origin === origin || ['data:', 'blob:'].includes(url.protocol)) return route.continue();
       run.externalRequests.push(url.origin + url.pathname);

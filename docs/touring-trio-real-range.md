@@ -1,5 +1,9 @@
 # Real Teton Range backdrop
 
+The original Teton-only release described below is followed by
+[song-selected real range variety](touring-trio-range-variety.md). The current
+product retains one selected source and finite traversal per song.
+
 Touring Trio now pans a real mountain skyline behind the performers. The trio,
 physical foreground, support, camera and choreography retain the output-resolution
 wireframe presentation. Midio Pixel remains separate and unchanged.

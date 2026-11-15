@@ -22,31 +22,28 @@ function sourceHeightAt(crest, u) {
 // real range's skyline stays untouched behind it; no alternate DEM or tile.
 export function touringDancingRidgeGeometry(viewport, {
   timeMs = 0, worldX = 0, groove = 0, sustain = 0, kick = 0, bands = null,
-  shorelineYAt = null, sourceCrest = null, crestYAt = null,
+  shorelineYAt = null, sourceCrest = null, crestYAt = null, seed = 1,
 } = {}) {
   const { width, height } = viewport;
   const scale = height / 720;
   const pts = [];
   const count = 160;
+  const phase = ((seed >>> 0) % 65521) * .0001;
   const nowSec = Number.isFinite(timeMs) ? timeMs / 1000 : 0;
   for (let i = 0; i <= count; i++) {
     const u = i / count, x = u * width;
     const sourceX = (x + worldX * .1) / scale;
-    const broad = .5 + .22 * Math.sin(sourceX / 137 + .8)
-      + .15 * Math.sin(sourceX / 57 + 2.1) + .08 * Math.sin(sourceX / 23 + .4)
-      + .05 * Math.sin(sourceX / 9.7);
+    const broad = .5 + .23 * Math.sin(sourceX / 137 + .8 + phase)
+      + .17 * Math.sin(sourceX / 57 + 2.1 + phase * 2.17) + .10 * Math.sin(sourceX / 23 + .4 + phase * .71)
+      + .045 * Math.sin(sourceX / 9.7 + phase * 3.13);
     const spectrum = bandAt(bands, sourceX / 290);
-    const mass = clamp01(.8 * broad + .2 * spectrum);
+    const mass = clamp01(.9 * clamp01(.5 + (broad - .5) * 1.8) + .1 * spectrum);
     const shoreY = shorelineYAt ? shorelineYAt(u) : height * .585;
     const sourceY = sourceHeightAt(sourceCrest, u);
-    const sourceRelief = sourceY == null ? null : clamp01((.525 - sourceY / height) / .235);
-    // Let the measured crest lend its intricate notches to the artistic
-    // near ridge. A smooth sine blanket hid the root/branch terrain beneath
-    // it. This relief transform keeps the actual Teton skyline exposed and
-    // leaves deep windows down its valleys rather than levelling every foot.
-    const composedY = crestYAt ? crestYAt(u) : sourceRelief == null
-      ? height * (.54 - .075 * mass)
-      : height * (.548 - .105 * sourceRelief - .003 * spectrum);
+    // The musical ridge has its own seeded relief. The measured skyline
+    // only limits occlusion; copying its profile at 45% height made every
+    // summit appear twice in the same scene.
+    const composedY = crestYAt ? crestYAt(u) : height * (.548 - .102 * mass);
     const restingY = sourceY == null ? composedY : Math.max(sourceY + height * .012, composedY);
     const aboveFoot = shoreY - restingY;
     const sharpen = .02 * clamp01(kick) * mass * mass + .02 * clamp01(sustain) * mass;

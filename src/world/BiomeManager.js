@@ -3357,7 +3357,7 @@ export class BiomeManager {
             return shore[i].y * (1 - f) + shore[Math.min(i + 1, shore.length - 1)].y * f;
           };
           this.touringDancingDraw = drawTouringDancingRidge(c, canvas, {
-            timeMs: this.tSec * 1000, worldX, baseColor: tint, airColor: skyHorizonNight,
+            timeMs: this.tSec * 1000, worldX, seed: this.songSeed, baseColor: tint, airColor: skyHorizonNight,
             groove: ridge?.groove ?? this._danceGroove, sustain: ridge?.sustain ?? this._danceSustain,
             kick: ridgeKickEnv(this.tSec * 1000 - this._danceKickMs - DANCE_LAYERS.L2.delaySec * 1000)
               * this._danceKickAmp * (ridge?.kickMul ?? 1),
