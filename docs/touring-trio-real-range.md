@@ -69,3 +69,18 @@ The inherited geographic comparison and procedural fallback keep their own paths
 
 These are operation counts and accounted graphics allocations under Chromium 156
 with SwiftShader, not physical-device FPS or total browser memory measurements.
+
+
+## PR validation
+
+The clean full Node run passed: 5,766 cases, 5,746 passed, 20 skipped and zero
+failures (`.smoke/real-range-full-tests-final.log`). The 141 focused release checks,
+ESLint, 490-module graph and production staging also passed. Independent review
+found no remaining P1/P2 after the export-readiness fix.
+
+Opening the PR exposed an inherited Range v2 capture setup that had not selected
+`touringScene=0`. Its evaluation entry URL now explicitly selects the geographic
+comparison; this does not change product defaults. The subsequent 51 capture/review
+tests and a real production Range v2 capture passed (`.smoke/real-range-ci-capture`).
+GitHub Actions artifact uploads hit the account's storage quota; existing artifacts
+were not modified. The PR retains this external CI limitation in its checks.

@@ -27,7 +27,7 @@ card that competes with the trio. Artistic shading must not claim measured faces
   present; retain the existing procedural failure path and geographic comparison.
 - [x] Add honest source details without painting another on-screen landscape
   caption. Extend review evidence to distinguish skyline data from DEM packages.
-- [ ] Inspect real-audio captures, seek/replay/export at coarse detail and 1080p,
+- [x] Inspect real-audio captures, seek/replay/export at coarse detail and 1080p,
   independently review, run checks, and open a PR for review.
 
 The user requested a PR before integration. Publish the feature branch and PR;
