@@ -3,6 +3,25 @@ import assert from 'node:assert/strict';
 import { Midio } from '../src/sim/Midio.js';
 import { MidioPerformer } from '../src/sim/MidioPerformer.js';
 import { TrioCastRenderer } from '../src/render/TrioCastRenderer.js';
+import { drawMeshPart } from '../src/render/MeshDrawer.js';
+
+test('another actor\'s larger scratch mesh cannot lift Midio off the screen', () => {
+  const vertices = [];
+  const context = new Proxy({ globalAlpha: 1,
+    moveTo(x, y) { vertices.push({ x, y }); }, lineTo(x, y) { vertices.push({ x, y }); },
+    createRadialGradient: () => ({ addColorStop() {} }) },
+  { get: (target, key) => key in target ? target[key] : () => {} });
+  const foreign = { vertices: Array.from({ length: 40 }, (_, i) => ({ x: i, y: 1000 })), edges: [] };
+  drawMeshPart(context, foreign, [], {}, 180);
+  const performer = { beatFlash: 0, goldFlash: 0, blinkScale: 1,
+    modal: { energy: 1, displacementAt: () => 0 } };
+  new TrioCastRenderer()._drawMidio(context, { midioDrawX: 563, midioY: 562,
+    scaleX: 1, scaleY: 1, leanDeg: 0 }, performer, 12);
+  assert.ok(vertices.length > 20);
+  const top = Math.min(...vertices.map(p => p.y)), bottom = Math.max(...vertices.map(p => p.y));
+  assert.ok(top > 300 && bottom < 562 && bottom - top > 100,
+    `Midio's own vertices stay over his support: ${top}–${bottom}`);
+});
 
 // Check the rendered body throughout the move, rather than counting a draw
 // call: a draw of a zero-height mesh was reporting Midio as present.

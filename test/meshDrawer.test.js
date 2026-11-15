@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { radialMesh, mergeMeshes } from '../src/render/meshes.js';
-import { computeRestLengths, applyTransform, drawMeshEdges, drawMeshPart } from '../src/render/MeshDrawer.js';
+import { computeRestLengths, applyTransform, drawMeshEdges, drawMeshPart, displaceMeshRadial, meltMesh, lerpMesh } from '../src/render/MeshDrawer.js';
 
 function mockCtx() {
   const calls = { stroke: 0, moveTo: [], lineTo: [] };
@@ -15,6 +15,32 @@ function mockCtx() {
     stroke() { calls.stroke++; },
   };
 }
+
+test('scratch reuse preserves each mesh vertex count across large, small and large draws', () => {
+  const ctx = mockCtx();
+  const large = radialMesh(20, 20, 39), small = radialMesh(10, 10, 9);
+  const first = drawMeshPart(ctx, large, computeRestLengths(large), { tx: 700, ty: 1000 }, 180);
+  const displaced = displaceMeshRadial(small, 0, 0, { energy: 1, displacementAt: () => .5 });
+  assert.equal(displaced.vertices.length, small.vertices.length, 'foreign trailing vertices are not part of this mesh');
+  assert.ok(displaced.vertices.every(v => Math.abs(v.x) < 11 && Math.abs(v.y) < 11));
+  const second = drawMeshPart(ctx, large, computeRestLengths(large), {}, 180);
+  assert.equal(second, first, 'the large buffer survives a smaller deformation rather than being trimmed away');
+  assert.equal(meltMesh(small, 0, 0, 2, 1).vertices.length, small.vertices.length);
+  assert.equal(lerpMesh(small, small, .5).vertices.length, small.vertices.length);
+});
+
+test('a full scratch cache admits recent sizes and reuses warm alternating buffers', () => {
+  const ctx = mockCtx();
+  const make = n => ({ vertices: Array.from({ length: n }, (_, i) => ({ x: i, y: 0 })), edges: [] });
+  // Saturate the bounded pool with shapes unrelated to the following pair.
+  for (let n = 100; n < 110; n++) drawMeshPart(ctx, make(n), [], {}, 180);
+  const large = make(200), small = make(3);
+  const a = drawMeshPart(ctx, large, [], {}, 180), b = drawMeshPart(ctx, small, [], {}, 180);
+  for (let i = 0; i < 32; i++) {
+    assert.equal(drawMeshPart(ctx, large, [], {}, 180), a, 'warm large draws reuse their own buffer');
+    assert.equal(drawMeshPart(ctx, small, [], {}, 180), b, 'warm small draws reuse their own buffer');
+  }
+});
 
 test('radialMesh produces one center + n rim vertices and 2n edges', () => {
   const m = radialMesh(10, 10, 8);
