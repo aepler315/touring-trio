@@ -13,6 +13,11 @@ were completed and recorded; no failing result is represented as a pass.
 
 ## Rendered evidence
 
+The record below describes the initial delivery. The subsequent continuous ridge
+painter and revised art direction are documented in
+[the art direction follow-up](touring-trio-art-direction.md), including its own
+rendered evidence and checks.
+
 Canonical recording: `ds182.wav`, SHA-256
 `c2d1c716391a16c0a789866d11dd288366fcf8b63caf30f9d1030d48e1d27e24`.
 Private audio is not committed. Captures use the real upload/analysis path and

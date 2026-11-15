@@ -1,4 +1,5 @@
 import { CanvasBuffers } from '../render/CanvasResidency.js';
+import { paintTouringRidge, paintTouringSnow } from './TouringRidgePainter.js';
 import { stormAt, drawStormSky, arrivingStorm } from './alpine/RangeStorm.js';
 import { ridgeAdvectionPxAt } from './RidgeMotionHistory.js';
 import { RidgeMotionHistory, createRidgeMusicSampler } from './RidgeMotionHistory.js';
@@ -1750,7 +1751,9 @@ export class BiomeManager {
     const { shadeMode, portrait, worldKind, mat, seed, el, terrainMods, scheme } = job;
     const biomeTerrain = job.terrain;
     const bake = layerBake(worldKind, layerKey);
-    const character = Number.isInteger(bake.characterIndex)
+    const character = this.touringTrio && layerKey === 'L2' ? 'spires'
+      : this.touringTrio && layerKey === 'L3' ? 'massif'
+      : Number.isInteger(bake.characterIndex)
       ? scheme[bake.characterIndex] || scheme[0]
       : 'massif';
     const color = worldKind === 'alpine' && !this.touringTrio
@@ -1792,7 +1795,7 @@ export class BiomeManager {
       sourceHeights: terrain ? profileUnits(terrain) : null,
       preserveScale: false,
     });
-    if (worldKind === 'alpine' && !this.touringTrio) {
+    if (worldKind === 'alpine') {
       const strip = job.strips[layerKey];
       try {
         strip.ridge.surface = buildRidgeSurface({
@@ -2546,7 +2549,7 @@ export class BiomeManager {
     grad.addColorStop(0.55, `${color}4d`);
     grad.addColorStop(1, `${color}00`);
     ctx.fillStyle = grad;
-    ctx.globalAlpha = 0.75 * this.budget * eqMul;
+    ctx.globalAlpha = 0.18 * this.budget * eqMul;
     ctx.beginPath();
     ctx.moveTo(pts[0].x, baseline + 30);
     for (const p of pts) ctx.lineTo(p.x, p.y);
@@ -2559,7 +2562,7 @@ export class BiomeManager {
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     ctx.strokeStyle = color;
-    for (const [lw, alpha] of [[10, 0.16], [4, 0.32], [1.6, 0.85]]) {
+    for (const [lw, alpha] of [[6, 0.06], [2, 0.18], [0.9, 0.6]]) {
       ctx.globalAlpha = alpha * this.budget * eqMul;
       ctx.lineWidth = lw;
       ctx.beginPath();
@@ -2596,7 +2599,7 @@ export class BiomeManager {
     const crestDials = styleDials(this.visualStyle);
     const crestMul = crestDials.crestGlowAlpha ?? 1;
     if (crestDials.crestStroke !== false && crestMul > 0.02) {
-      const passes = [[7.5, 0.10], [3.2, 0.22], [1.1, 0.38]];
+      const passes = layerKey === 'L2' ? [[4, 0.08], [1, 0.28]] : [[0.8, 0.12]];
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
       // A rim is light spilling over an edge, so it takes its color from the
@@ -3697,7 +3700,7 @@ export class BiomeManager {
   _drawHaze(ctx, canvas, layerKey, A, B, t, arc) {
     if (!this.touringTrio && !landscapePasses(this.world?.kind).fullHaze) return;
     const styleHaze = styleDials(this.visualStyle).hazeMul || 1;
-    const hazeMul = (Number.isFinite(this._hazeMul) ? this._hazeMul : 1) * styleHaze;
+    const hazeMul = (Number.isFinite(this._hazeMul) ? this._hazeMul : 1) * styleHaze * (this.touringTrio ? .45 : 1);
     const alpha = hazeAlpha(layerKey, hazeMul, this.calmLevel || 0);
     if (!(alpha > HAZE_EPS) || !Number.isFinite(alpha)) return;
     const skyTint = this.lerpCache.get(A.sky[2], B.sky[2], t);
@@ -6261,7 +6264,7 @@ export class BiomeManager {
     const fogMul = styleDials(this.visualStyle).fogMul;
     // Always carries a little atmosphere, more on calm stretches.
     const calm = this.calmLevel || 0;
-    const alpha = 0.10 * fogMul + 0.14 * fogMul * calm;
+    const alpha = (0.10 * fogMul + 0.14 * fogMul * calm) * (this.touringTrio ? .22 : 1);
     if (alpha < 0.01) return;
     const period = canvas.width * 1.6;
     // See fogBandGradientGeometry's own doc comment: an ellipse fitted to
@@ -6269,7 +6272,7 @@ export class BiomeManager {
     // a shorter rect used to cut off mid-falloff.
     const { cy, r, yScale } = fogBandGradientGeometry(canvas.width, canvas.height);
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalCompositeOperation = this.touringTrio ? 'source-over' : 'lighter';
     for (const bank of this._fogBanks) {
       for (const x of bank.x < canvas.width * 0.5 ? [bank.x, bank.x + period] : [bank.x]) {
         ctx.save();
@@ -6935,6 +6938,15 @@ export class BiomeManager {
    *  the ground band by ~40px, which quietly swallows the bottom gap a
    *  lifted column would otherwise open. */
   _drawDancingStrip(ctx, canvas, strip, scrollX, yOff, layerKey, terrainEnergy = 1, heightMul = 1) {
+    if (this.touringTrio) {
+      const geom = this._crestPoints(canvas, strip, scrollX, yOff, layerKey, terrainEnergy, heightMul);
+      paintTouringRidge(ctx, { geom, surface: strip.ridge?.surface,
+        profile: this._alpineSideProfile, layerKey, night01: this._night01 || 0,
+        airColor: this._airColor, quality: this._perf?.level ?? 0,
+        light: this._scenicLight || this.light, sharedHandoff: !!this._alpineHandoff,
+        drawFaces: this._pass('ridge-faces', layerKey), drawCover: this._pass('cover', layerKey) });
+      return;
+    }
     const cfg = DANCE_LAYERS[layerKey];
     if (!cfg) {
       drawTiledStrip(ctx, strip, scrollX, canvas.width, canvas.height, yOff);
@@ -7603,6 +7615,13 @@ export class BiomeManager {
    * the only source of shading depth any range has, in any world.
    */
   _drawRidgeVolume(ctx, canvas, strip, scrollX, yOff, layerKey, alpha, terrainEnergy = 1, heightMul = 1, snowLine01 = 1, { geology = true, geometry = 'dancing' } = {}) {
+    if (this.touringTrio) {
+      if ((!this._perf || this._perf.phenomenaFull) && snowLine01 < 1) {
+        paintTouringSnow(ctx,{geom:this._crestPoints(canvas,strip,scrollX,yOff,layerKey,terrainEnergy,heightMul),
+          profile:this._alpineSideProfile,snowLine01,airColor:this._airColor,alpha});
+      }
+      return; // The continuous fill already owns the rock's material and volume.
+    }
     // Ceiling landforms are hanging masses. Foot-anchored crest shading
     // (catchlight on a summit, shade pooling in a valley) paints the
     // wrong volume onto them — but skipping the pass entirely left them
