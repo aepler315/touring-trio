@@ -91,3 +91,92 @@ test('random boundaries stay within the bag and returned rows come from the curr
     assert.notEqual(first.key, second.key);
   }
 });
+
+test('previous walks successful play history, and next replays that history before shuffling again', () => {
+  let draws = 0;
+  const sequence = new PlaybackSequence({ random: () => { draws++; return 0; } }), rows = tracks();
+  sequence.played('a');
+  assert.equal(pick(sequence, rows, { previousId: 'a' }), 'b'); sequence.played('b');
+  assert.equal(pick(sequence, rows, { previousId: 'b' }), 'c'); sequence.played('c');
+  const before = structuredClone({ history: sequence.history, index: sequence.historyIndex, remaining: sequence.remaining });
+  assert.equal(sequence.previous(rows, { previousId: 'c' }), rows[1]);
+  assert.deepEqual({ history: sequence.history, index: sequence.historyIndex, remaining: sequence.remaining }, before,
+    'choosing Previous cannot commit a track that has not loaded');
+  sequence.played('b', { direction: 'previous' });
+  const beforeForward = draws;
+  assert.equal(sequence.next(rows, { previousId: 'b' }), rows[2]);
+  assert.equal(draws, beforeForward, 'forward history does not draw another shuffle choice');
+  sequence.played('c', { direction: 'next' });
+  assert.deepEqual(sequence.history, ['a', 'b', 'c']);
+});
+
+test('an uncommitted load does not move backward or forward history', () => {
+  const sequence = new PlaybackSequence({ random: () => 0 }), rows = tracks();
+  for (const key of ['a', 'b', 'c']) sequence.played(key);
+  assert.equal(sequence.previous(rows, { previousId: 'c' }).key, 'b');
+  assert.equal(sequence.previous(rows, { previousId: 'c' }).key, 'b');
+  assert.deepEqual(sequence.history, ['a', 'b', 'c']);
+  sequence.played('b', { direction: 'previous' });
+  assert.equal(sequence.next(rows, { previousId: 'b' }).key, 'c');
+  assert.equal(sequence.next(rows, { previousId: 'b' }).key, 'c', 'failed Forward is offered again until committed');
+  assert.equal(sequence.historyIndex, 1);
+});
+
+test('removed and excluded rows are skipped in both history directions', () => {
+  const sequence = new PlaybackSequence({ random: () => 0 }), rows = tracks();
+  for (const key of ['a', 'gone', 'b', 'c']) sequence.played(key);
+  assert.equal(sequence.previous(rows, { previousId: 'c', excludedIds: new Set(['b']) }), rows[0]);
+  sequence.played('a', { direction: 'previous' });
+  assert.equal(sequence.next(rows, { previousId: 'a', excludedIds: new Set(['b']) }), rows[2]);
+  sequence.played('c', { direction: 'next' });
+  assert.deepEqual(sequence.history, ['a', 'gone', 'b', 'c'], 'history traversal preserves the committed route');
+  assert.equal(sequence.previous(rows.filter(t => t.key !== 'b'), { previousId: 'c' }), rows[0]);
+});
+
+test('manual selections truncate forward history and commits are bounded to 64 identities', () => {
+  const sequence = new PlaybackSequence();
+  for (const key of ['a', 'b', 'c']) sequence.played(key);
+  sequence.played('b');
+  sequence.played('fresh');
+  assert.deepEqual(sequence.history, ['a', 'b', 'fresh']);
+  sequence.played('fresh');
+  assert.deepEqual(sequence.history, ['a', 'b', 'fresh'], 'restarting the current song is not a new history entry');
+  for (let i = 0; i < 100; i++) sequence.played(`track-${i}`);
+  assert.equal(sequence.history.length, 64);
+  assert.equal(sequence.history[0], 'track-36');
+  assert.equal(sequence.history.at(-1), 'track-99');
+  assert.equal(sequence.historyIndex, 63);
+  sequence.reset();
+  assert.deepEqual(sequence.history, []);
+  assert.equal(sequence.previous(tracks()), null);
+});
+
+test('history direction disambiguates repeated identities on either side of the current song', () => {
+  const sequence = new PlaybackSequence(), rows = tracks();
+  for (const key of ['a', 'b', 'c', 'a']) sequence.played(key);
+  sequence.played('c', { direction: 'previous' });
+  sequence.played('b', { direction: 'previous' });
+  sequence.played('c', { direction: 'next' });
+  assert.equal(sequence.next(rows, { previousId: 'c' }), rows[0]);
+  sequence.played('a', { direction: 'next' });
+  assert.equal(sequence.historyIndex, 3);
+  assert.equal(sequence.previous(rows, { previousId: 'a' }), rows[2]);
+});
+
+test('a newly completed forward cycle records another visit rather than rewinding history', () => {
+  const sequence = new PlaybackSequence({ random: () => 0 }), rows = tracks().slice(0, 2);
+  sequence.played('a');
+  assert.equal(sequence.next(rows, { previousId: 'a' }).key, 'b'); sequence.played('b', { direction: 'next' });
+  assert.equal(sequence.next(rows, { previousId: 'b' }).key, 'a'); sequence.played('a', { direction: 'next' });
+  assert.deepEqual(sequence.history, ['a', 'b', 'a']);
+  assert.equal(sequence.previous(rows, { previousId: 'a' }), rows[1]);
+});
+
+test('without a committed past, sequential Previous wraps title order while shuffle Previous is unavailable', () => {
+  const sequence = new PlaybackSequence(), rows = [tracks()[2], tracks()[0], tracks()[1]];
+  assert.equal(sequence.previous(rows, { previousId: 'b', shuffle: false }).key, 'a');
+  assert.equal(sequence.previous(rows, { previousId: 'a', shuffle: false }).key, 'c');
+  assert.equal(sequence.previous(rows, { previousId: 'missing', shuffle: false }).key, 'c');
+  assert.equal(sequence.previous(rows, { previousId: 'b', shuffle: true }), null);
+  assert.equal(sequence.previous([], { shuffle: false }), null);
+});

@@ -1,9 +1,25 @@
 /** Public catalog UI. Audio selection and its cancellation belong to main. */
+function catalogItem(item, type) {
+  const ratingKey = item.ratingKey == null ? '' : String(item.ratingKey).trim();
+  const id = item.id == null ? ratingKey : String(item.id).trim();
+  return { ...item, id, ratingKey, type };
+}
+
+function playbackTracks(items) {
+  const tracks = [], seen = new Set();
+  for (const item of items) {
+    if (item.type !== 'track' || item.loadability?.allowed === false || !item.ratingKey || seen.has(item.ratingKey)) continue;
+    tracks.push(item); seen.add(item.ratingKey);
+    if (tracks.length === 500) break;
+  }
+  return tracks;
+}
+
 export class PlexLibraryPanel {
   constructor({ root, source, onSelectTrack, onUnlockAudio, onCancelLoad }) {
     this.root = root; this.source = source;
     this.onSelectTrack = onSelectTrack; this.onUnlockAudio = onUnlockAudio; this.onCancelLoad = onCancelLoad;
-    this.serial = 0; this.items = []; this.trail = []; this.kind = 'artist'; this.libraryId = null;
+    this.serial = 0; this.items = []; this.playbackTracks = []; this.trail = []; this.kind = 'artist'; this.libraryId = null;
     const el = (tag, cls, text = '') => { const node = document.createElement(tag); node.className = cls; node.textContent = text; return node; };
     const button = (text, action) => { const node = el('button', 'ghostbtn plexButton', text); node.type = 'button'; node.addEventListener('click', action); return node; };
     const head = el('div', 'plexHead');
@@ -97,7 +113,10 @@ export class PlexLibraryPanel {
     return this.request(signal => this.source.listItems({ libraryId: this.libraryId, kind: this.kind, parentId: this.trail.at(-1)?.ratingKey || null, offset, limit: 50, signal }), result => {
       const seen = new Set(append ? this.items.map(item => item.id) : []);
       this.items = append ? this.items : [];
-      for (const item of result.items) if (!seen.has(item.id)) { this.items.push({ ...item, type: item.type || this.kind }); seen.add(item.id); }
+      for (const raw of result.items) {
+        const item = catalogItem(raw, raw.type || this.kind);
+        if (!seen.has(item.id)) { this.items.push(item); seen.add(item.id); }
+      }
       this.items = this.items.slice(-500); this.offset = offset; this.nextOffset = result.nextOffset;
       this.renderItems(this.items);
       this.more.hidden = result.nextOffset == null; this.previous.hidden = offset === 0;
@@ -109,16 +128,19 @@ export class PlexLibraryPanel {
     this.lastAction = () => this.search(query);
     return this.request(signal => this.source.search({ libraryId: this.libraryId, query, signal }), result => {
       this.list.replaceChildren();
+      const tracks = (result.tracks || []).slice(0, 500).map(item => catalogItem(item, 'track'));
+      this.playbackTracks = playbackTracks(tracks);
       for (const [key, kind, label] of [['artists','artist','Artists'],['albums','album','Albums'],['tracks','track','Tracks']]) {
-        if (!result[key]?.length) continue;
+        const items = key === 'tracks' ? tracks : (result[key] || []).map(item => catalogItem(item, kind));
+        if (!items.length) continue;
         const heading = document.createElement('li'); heading.className = 'plexGroup'; heading.textContent = label; this.list.append(heading);
-        this.appendItems(result[key].map(item => ({ ...item, type: kind })));
+        this.appendItems(items);
       }
       this.more.hidden = true; this.previous.hidden = true;
       this.status.textContent = result.truncated ? 'Refine your search for more results' : (this.list.children.length ? 'Search results' : 'No matching music.');
     });
   }
-  renderItems(items) { this.list.replaceChildren(); this.appendItems(items); }
+  renderItems(items) { this.playbackTracks = playbackTracks(items); this.list.replaceChildren(); this.appendItems(items); }
   appendItems(items) {
     for (const item of items) {
       const row = document.createElement('li'), btn = document.createElement('button');
@@ -134,7 +156,10 @@ export class PlexLibraryPanel {
       text.append(title, detail); btn.append(cover, text);
       if (item.loadability?.allowed === false) { btn.disabled = true; detail.textContent += ` · ${item.loadability.reason || 'Unavailable recording'}`; }
       btn.addEventListener('click', () => {
-        if (item.type === 'track') { this.onUnlockAudio?.(); this.onSelectTrack?.(item.ratingKey); }
+        if (item.type === 'track') {
+          if (item.loadability?.allowed === false) return;
+          this.onUnlockAudio?.(); this.onSelectTrack?.(item.ratingKey, { tracks: [...this.playbackTracks] });
+        }
         else { this.trail.push(item); this.kind = item.type === 'artist' ? 'album' : 'track'; this.searchInput.value = ''; this.browse(); }
       });
       row.append(btn); this.list.append(row);
