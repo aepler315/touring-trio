@@ -69,3 +69,17 @@ test('camera and terrain controls explain when the touring stage owns the pictur
   }
   assert.equal(disabledReason(settingDefinition('pixelGrid'), values), null);
 });
+
+
+test('song preparation chooses once from the track identity and retains the selected backdrop', async () => {
+  const requested = [];
+  const chosen = { id: 'north-cascades', route: { fromFrac: .1, toFrac: .9 } };
+  const loader = async seed => { requested.push(seed); return chosen; };
+  const prepared = await prepareTouringTerrain(() => assert.fail('no DEM scene'), true, loader, 73821);
+  assert.deepEqual(requested, [73821]);
+  assert.equal(prepared.touringBackdrop, chosen);
+  assert.equal(prepared.allLoaded, true);
+  // Replay/export consume the retained object, not another range selection.
+  const timeline = { terrain: prepared };
+  assert.equal(timeline.terrain.touringBackdrop, chosen);
+});

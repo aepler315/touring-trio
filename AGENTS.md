@@ -8,11 +8,17 @@ pan horizontally behind them. Geography is welcome as backdrop material; it must
 not turn the product back into a landscape viewer. The water-level side view stays
 fixed, and heard time controls horizontal travel. Keep scenery and physical support
 separate, while using one shared support curve for bodies and the foreground mesh.
-The current background pans the baked Teton Range skyline in the pixel pass,
+The musical Dancing Ridge is also output-resolution; real mountain silhouettes,
+nearer spurs and foothills remain pixelated. Preserve their occlusion and the
+completed ridge's water reflection; see [the ridge layer](docs/touring-trio-full-resolution-ridge.md).
+The current background pans a song-selected baked real-range skyline in the pixel pass,
 with procedural scenery only on failed or late loading. It prepares no DEM or
 terrain GPU scene and allocates no mountain strip bitmaps for the real backdrop. `touringScene=0` is an inherited engineering comparison, not another product
 mode to promote. Historical statements below about retired performers or geography
 describe the parent Midio Pixel mode, not Touring Trio's scope.
+Selection and finite traversal are retained on the song timeline; see
+[range variety](docs/touring-trio-range-variety.md). The unseeded Teton loader
+remains an engineering reference, not the source for every track.
 
 See [the source comparison](docs/touring-trio-lineage.md) and
 [the trio-first correction](docs/touring-trio-focus.md) and

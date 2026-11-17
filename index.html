@@ -271,7 +271,11 @@
         <button id="snapshotBtn" class="ghostbtn iconbtn" type="button"
           title="Save this moment as full-quality PNGs, one at each of the 5 pixel detail levels"
           aria-label="Save snapshots at every detail level">&#128247;</button>
-        <button id="pauseBtn" class="ghostbtn iconbtn" type="button" title="Pause">&#9208;</button>
+        <div id="trackTransport" class="trackTransport" role="group" aria-label="Track playback">
+          <button id="previousTrackBtn" class="ghostbtn iconbtn" type="button" title="Previous track (or restart)" aria-label="Previous track" disabled>&#9198;</button>
+          <button id="pauseBtn" class="ghostbtn iconbtn" type="button" title="Pause">&#9208;</button>
+          <button id="nextTrackBtn" class="ghostbtn iconbtn" type="button" title="Next track" aria-label="Next track" disabled>&#9197;</button>
+        </div>
         <button id="plexMusicBtn" type="button" class="ghostbtn chipbtn hidden" title="Choose music from Plex">Music</button>
         <button id="stopBtn" class="ghostbtn iconbtn" type="button" title="Stop (back to title)">&#9209;</button>
         <button id="fullscreenBtn" class="ghostbtn iconbtn" type="button" title="Fullscreen (F11)">&#9974;</button>

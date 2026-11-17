@@ -56,7 +56,9 @@ test('the physical contour uses exact ground boundaries, without invented suppor
 });
 
 test('the presenter defers the cast until after pixel scenery and replays it in capture', () => {
-  const { sim } = fixture(); const draws = [];
+  const { sim } = fixture(); const draws = [], presentations = [];
+  let travel = 100;
+  sim.lerpState = alpha => ({ worldX: travel + alpha * 8 });
   function surface(width = 1280, height = 720) {
     const canvas = { width, height };
     const ctx = new Proxy({ canvas, createLinearGradient: () => ({ addColorStop() {} }) },
@@ -66,22 +68,27 @@ test('the presenter defers the cast until after pixel scenery and replays it in 
     return canvas;
   }
   for (const [width, height] of [[1280, 720], [320, 180]]) {
-  draws.length = 0;
+  draws.length = presentations.length = 0; travel = 100;
   const output = surface(width, height);
-  const scene = { trioCast: { draw(ctx) { draws.push([ctx.canvas.width, ctx.canvas.height]); } },
+  const scene = { trioCast: { draw(ctx, _sim, _particles, presentation) {
+    draws.push([ctx.canvas.width, ctx.canvas.height]); presentations.push(presentation);
+  } },
     draw() { assert.equal(this.deferTrioForeground, true); assert.equal(this.canvas.width, 320); }, dispose() {} };
   const renderer = createPresentingRenderer({ canvas: output, mode: 'canvas',
     presentation: { pixelated: true, grid: { width: 320, height: 180 }, scaling: 'fit' },
     rendererFactory: () => scene });
   try {
-    assert.equal(renderer.draw(sim, 1).presented, true);
+    assert.equal(renderer.draw(sim, .25).presented, true);
     assert.deepEqual(draws, [[width, height]], 'one output-resolution draw');
+    assert.equal(presentations[0].worldX, 102, 'the foreground receives the same interpolated travel as scenery');
     const capture = renderer.getCaptureSource();
     assert.equal(capture.pixelated, false);
     assert.notEqual(capture.pixelCanvas, output, 'capture backdrop never already contains the cast');
     const target = surface(1920, 1080);
+    travel = 900;
     assert.equal(capture.drawCaptureFrame(target.getContext('2d'), 1920, 1080), true);
     assert.deepEqual(draws, [[width, height], [1920, 1080]], 'export receives a newly stroked full-resolution cast');
+    assert.equal(presentations[1].worldX, 102, 'capture retains the completed frame travel rather than a later clock');
   } finally { renderer.dispose(); }
   }
 });

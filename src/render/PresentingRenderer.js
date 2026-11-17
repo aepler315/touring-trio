@@ -1,4 +1,5 @@
 import { drawTouringForeground } from './TouringForeground.js';
+import { drawTouringRidgeLayer } from './TouringRidgeLayer.js';
 import { createRenderer } from './WebGLRenderer.js';
 import { PixelPresentation, compositePixelFrame, fitPixelRect } from './PixelPresentation.js';
 import { pixelRenderPolicy } from './PixelRenderPolicy.js';
@@ -78,6 +79,9 @@ export class PresentingRenderer {
   }
   draw(sim, alpha, { preparing = false } = {}) {
     if (this._disposed) return this.output.failFrame('disposed');
+    // Direct/voxel and native-only paths keep painting their complete ridge.
+    // Only the hybrid Touring compositor may ask for a native cut.
+    if (sim?.biomes) sim.biomes.highResolutionTouringRidge = false;
     this.output.setFrameContext?.({ worldKind: sim?.biomes?.world?.kind ?? null });
     this.output.diagnostics.rangePipeline = this._requestedPresentation?.rangePipeline || 'hybrid';
     if (this.voxelRange || this._requestedPresentation?.directTerrain === true) {
@@ -146,7 +150,10 @@ export class PresentingRenderer {
     if (manager) manager.directFullResolution = false;
     if (range) { range.directTerrainMode = false; range.drawTerrainImage = null; range.drawLegacyTerrain = null; }
     const hybridSky = typeof manager?.drawHighResolutionSky === 'function';
-    if (manager) manager.highResolutionSky = hybridSky;
+    if (manager) {
+      manager.highResolutionSky = hybridSky;
+      manager.highResolutionTouringRidge = !!sim.touringTrio && !!sim.trio && hybridSky;
+    }
     const waterOverlay = landscape && typeof range.drawWaterForeground === 'function';
     // The crest line (RangeCrest.js) needs the separate output composite too.
     const crestOverlay = landscape && typeof range.drawCrestForeground === 'function';
@@ -210,17 +217,22 @@ export class PresentingRenderer {
     }
     if (manager) manager.outputSkyLayer = null;
     const skyFrame = this._skyFrame;
+    // Retain this completed scenic frame for capture at another output size.
+    // The sky cache can be requested before native scenery has prepared it.
+    const touringRidgeFrame = manager?.highResolutionTouringRidge ? manager.touringRidgeFrame : null;
     const background = hybridSky && manager.rangeSkyLayer ? (ctx, fit) => {
       // This frame's sky layer, when the backdrop drew one for this exact
       // composite; otherwise (no water, a capture at another size) draw.
       const layer = this._sky;
+      let drawn;
       if (layer?.frame === skyFrame && sameFit(layer.fit, fit) && layer.outputWidth === ctx.canvas?.width && layer.outputHeight === ctx.canvas?.height) {
         // 1:1 at whole pixels: the fit's area of the layer onto the black frame.
         ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = false; ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
         try { ctx.drawImage(layer.canvas, fit.x - layer.x, fit.y - layer.y, fit.width, fit.height, fit.x, fit.y, fit.width, fit.height); } finally { ctx.restore(); }
-        return layer.drawn;
-      }
-      return drawOutputSky(ctx, manager, fit, this.canvas);
+        drawn = layer.drawn;
+      } else drawn = drawOutputSky(ctx, manager, fit, this.canvas);
+      if (touringRidgeFrame) manager.touringDancingDraw = drawTouringRidgeLayer(ctx, fit, touringRidgeFrame);
+      return drawn;
     } : null;
     // Deferred captions are painted after the water and post effects.
     const caption = scene.pixelCaptionLayout;
@@ -232,8 +244,9 @@ export class PresentingRenderer {
     const prepare = crestOverlay && typeof range.prepareCrestGrid === 'function' ? (args) => range.prepareCrestGrid(args) : null;
     const result = this.output.finishFrame({ background, water, effects, prepare, crest, shore, terrain });
     if (growth && result?.presented) this._lastGrowthRung = Math.max(0, this._growthPlan.grids.indexOf(this.output.grid));
+    const trioPresentation = trioForeground ? { worldX: sim.lerpState(alpha).worldX } : null;
     const foreground = trioForeground
-      ? (ctx, fit) => drawTouringForeground(ctx, fit, sim, scene.trioCast, sim.perf?.particleMul ?? 1) : null;
+      ? (ctx, fit) => drawTouringForeground(ctx, fit, sim, scene.trioCast, sim.perf?.particleMul ?? 1, trioPresentation) : null;
     const post = (postEffects || foreground) ? (ctx, fit) => {
       if (foreground) foreground(ctx, fit);
       if (postEffects) scene.drawDeferredPostEffects(ctx, fit);
@@ -290,6 +303,7 @@ export class PresentingRenderer {
     scene.deferPostEffects = false; scene.deferTrioForeground = false; scene.deferSceneCaptures = preparing;
     this.inner.presentationPixelated = false;
     manager.directFullResolution = true; manager.highResolutionSky = true;
+    manager.highResolutionTouringRidge = false;
     manager.highResolutionMidEffects = false; manager.midEffectsOutputSize = null;
     range.directTerrainMode = true; range.pixelated = true; range.pixelPolicy = policy;
     range.cinematicPixel = !!this.output.presentation.cinematicPixel;

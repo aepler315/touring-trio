@@ -35,16 +35,95 @@ test('finite pan advances steadily by heard time, clamps endpoints, and seeks ex
   assert.deepEqual(rangePanAt(range, 50000, 100000), mid);
 });
 
-test('global relief is independent of viewport and frame order, with bounded geometry', () => {
+test('heard-time relief grows massive about fixed water, independent of frame order and size', () => {
   const range = createTouringRange(raw);
-  const a = rangeGeometry(range, 0, 100000, { width: 1408, height: 848 });
-  const b = rangeGeometry(range, 75000, 100000, { width: 1408, height: 848 });
-  assert.equal(a.reliefPx, b.reliefPx); assert.equal(a.bottomY, b.bottomY);
+  const held = { ...range, route: { spanFrac: .8, fromFrac: .5, toFrac: .5 } };
+  const a = rangeGeometry(held, 0, 100000, { width: 1408, height: 848 });
+  const b = rangeGeometry(held, 75000, 100000, { width: 1408, height: 848 });
+  assert.ok(b.reliefPx >= a.reliefPx * 1.9, 'at least nearly double the opening relief');
+  assert.equal(a.bottomY, b.bottomY);
+  assert.ok(b.pts.every((p, i) => p.y <= a.pts[i].y), 'same measured stations rise, not a new skyline');
+  assert.ok(Math.min(...b.pts.map(p => p.y)) < 848 * .13, 'summits become massive behind the trio');
   assert.ok(a.pts.length <= 513); assert.ok(b.pts.length <= 513);
-  assert.deepEqual(rangeGeometry(range, 0, 100000, { width: 1408, height: 848 }).pts, a.pts);
-  const resized = rangeGeometry(range, 0, 100000, { width: 2816, height: 1696 });
+  assert.deepEqual(rangeGeometry(held, 0, 100000, { width: 1408, height: 848 }).pts, a.pts);
+  const resized = rangeGeometry(held, 0, 100000, { width: 2816, height: 1696 });
   assert.equal(resized.reliefPx, a.reliefPx * 2);
   assert.deepEqual(resized.pan, a.pan);
+});
+
+test('headlands break the straight far shore and branching spurs project toward the water', async () => {
+  const range = await loadTouringRange();
+  const view = { width: 1408, height: 848 };
+  for (const time of [0, 64000, 340000, 500000]) {
+    const geom = rangeGeometry(range, time, 514000, view);
+    const ys = geom.shoreline.map(p => p.y);
+    assert.ok(Math.max(...ys) - Math.min(...ys) > view.height * .025, 'visible coves and headlands');
+    assert.ok(Math.min(...ys) >= geom.bottomY, 'land never uncovers a gap above the water axis');
+    assert.ok(Math.max(...ys) < view.height * .65, 'open water stays behind the performers');
+    assert.ok(geom.spurs.length >= 3 && geom.spurs.length <= 20);
+    assert.ok(geom.spurs.some(s => s.branches.length >= 2), 'lateral branches, not a repeated triangular face');
+    for (const s of geom.spurs) {
+      assert.ok(s.points.length >= 7);
+      assert.ok(s.points.at(-1).y > s.points[0].y, 'ridge descends toward camera');
+      assert.ok(s.points.some(p => Math.abs(p.x - s.points[0].x) > 4), 'winding divides');
+    }
+  }
+});
+
+test('spurs stay on the measured peaks while nearer feet travel faster through pan, seek and resize', async () => {
+  const range = await loadTouringRange(), view = { width: 1408, height: 848 };
+  const a = rangeGeometry(range, 64000, 514000, view);
+  const b = rangeGeometry(range, 65000, 514000, view);
+  const sa = a.spurs.find(s => b.spurs.some(other => other.station === s.station));
+  assert.ok(sa);
+  const sb = b.spurs.find(s => s.station === sa.station);
+  assert.equal(sa.points[0].y, a.yAt(sa.station));
+  assert.equal(sb.points[0].y, b.yAt(sb.station));
+  const travel = (b.pan.start - a.pan.start) / a.pan.span * view.width;
+  assert.ok(Math.abs(sa.points[0].x - sb.points[0].x - travel) < 1e-8, 'far anchor follows measured pan');
+  assert.ok((sa.points.at(-1).x - sb.points.at(-1).x) / travel > 1.2, 'near tip has visible parallax');
+  assert.equal(sa.points.at(-1).y, sb.points.at(-1).y, 'foot remains planted at the fixed water edge');
+  assert.deepEqual(rangeGeometry(range, 64000, 514000, view).spurs, a.spurs);
+  const resized = rangeGeometry(range, 64000, 514000, { width: 2816, height: 1696 });
+  const sr = resized.spurs.find(s => s.station === sa.station);
+  assert.equal(sr.points[0].x, sa.points[0].x * 2);
+  assert.equal(sr.points.at(-1).y, sa.points.at(-1).y * 2);
+});
+
+test('growth clamps bad clocks and is smooth at its opening and fully grown handoff', async () => {
+  const range = await loadTouringRange(), view = { width: 1408, height: 848 };
+  const geom = t => rangeGeometry(range, t, 100000, view);
+  assert.equal(geom(NaN).reliefPx, geom(0).reliefPx);
+  assert.equal(geom(-1).reliefPx, geom(0).reliefPx);
+  assert.equal(rangeGeometry(range, 100, 0, view).reliefPx, geom(0).reliefPx);
+  assert.equal(geom(100001).reliefPx, geom(100000).reliefPx);
+  assert.ok(geom(42000).reliefPx > geom(0).reliefPx);
+  assert.equal(geom(42000).reliefPx, geom(100000).reliefPx);
+  for (const t of [0, 41999, 42000, 99999]) assert.ok(Math.abs(geom(t + 1).reliefPx - geom(t).reliefPx) < .0001);
+});
+
+test('both traversal directions retain faster near motion, covered edges and finite bounded geometry', async () => {
+  const base = await loadTouringRange(), view = { width: 1408, height: 848 };
+  for (const [fromFrac, toFrac] of [[0, 1], [1, 0]]) {
+    const range = { ...base, route: { spanFrac: .36, fromFrac, toFrac } };
+    for (const t of [0, 20000, 50000, 80000, 99900]) {
+      const a = rangeGeometry(range, t, 100000, view), b = rangeGeometry(range, t + 16, 100000, view);
+      assert.equal(a.shoreline[0].x, 0); assert.equal(a.shoreline.at(-1).x, view.width);
+      for (const layer of a.foothills) {
+        assert.equal(layer[0].x, 0); assert.equal(layer.at(-1).x, view.width);
+      }
+      const s = a.spurs.find(s => b.spurs.some(p => p.station === s.station));
+      assert.ok(s);
+      const next = b.spurs.find(p => p.station === s.station);
+      const far = next.points[0].x - s.points[0].x, near = next.points.at(-1).x - s.points.at(-1).x;
+      assert.ok(near / far > 1.2 && near / far < 1.5);
+      assert.ok(Math.sign(far) === Math.sign(fromFrac - toFrac));
+      assert.ok(a.spurs.length <= 24);
+      for (const p of [...a.pts, ...a.shoreline, ...a.foothills.flat(), ...a.spurs.flatMap(s => s.points.concat(...s.branches))]) {
+        assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y));
+      }
+    }
+  }
 });
 
 test('real backdrop bypasses procedural strip preparation and keeps the trio physical scene', async () => {
@@ -106,7 +185,7 @@ test('the pixel painter never touches bodies, support, camera or image buffers',
     { timeMs: 40000, durationMs: 100000, airColor: '#718c9c', quality: 6 });
   assert.equal(drawn.id, 'tetons');
   assert.ok(calls.some(c => c[0] === 'fill'));
-  assert.ok(calls.filter(c => c[0] === 'fill').length < 70);
+  assert.ok(calls.filter(c => c[0] === 'fill').length < 170);
   assert.ok(!calls.some(c => ['drawImage', 'getImageData', 'setTransform'].includes(c[0])));
 });
 
@@ -134,7 +213,7 @@ test('quality shedding omits material facets without bridging unrelated skyline 
   }
 });
 
-test('the lake reuses the exact material paths and the painter restores caller state', async () => {
+test('materials precede the musical ridge and near spurs; reflection belongs to the completed scenery', async () => {
   const paths = [], transforms = [], stack = []; let points = [];
   const ctx = new Proxy({ globalAlpha: .7, globalCompositeOperation: 'screen',
     createLinearGradient: () => ({ addColorStop() {} }),
@@ -145,16 +224,16 @@ test('the lake reuses the exact material paths and the painter restores caller s
     beginPath() { points = []; },
     moveTo(x, y) { points.push([x, y]); },
     lineTo(x, y) { points.push([x, y]); },
-    fill() { paths.push({ points, alpha: this.globalAlpha }); },
+    fill() { paths.push(points); },
   }, { get: (object, key) => key in object ? object[key] : () => {} });
+  let ridgeAt = -1, ridgeCalls = 0;
   drawTouringRange(ctx, { width: 1280, height: 720 }, await loadTouringRange(),
-    { timeMs: 64000, durationMs: 520000, quality: 0 });
-  const half = paths.length / 2;
-  assert.ok(Number.isInteger(half));
-  assert.deepEqual(paths.slice(0, half).map(p => p.points), paths.slice(half).map(p => p.points));
-  assert.ok(paths.slice(0, half).every(p => Math.abs(p.alpha - .21) < 1e-10));
-  assert.ok(paths.slice(half).every(p => p.alpha === .7));
-  assert.deepEqual(transforms, [['translate', 0, 720 * .56 * 2], ['scale', 1, -1]]);
+    { timeMs: 64000, durationMs: 520000, quality: 0,
+      drawDancingRidge() { ridgeAt = paths.length; ridgeCalls++; } });
+  assert.equal(ridgeCalls, 1);
+  assert.ok(paths.slice(0, ridgeAt).some(p => p.length === 5), 'snow is behind the musical ridge');
+  assert.ok(paths.slice(ridgeAt).some(p => p.length === 22), 'near spurs occlude the musical ridge');
+  assert.deepEqual(transforms, [], 'no partial mountain reflection before the completed-scenery reflection');
   assert.equal(ctx.globalAlpha, .7);
   assert.equal(ctx.globalCompositeOperation, 'screen');
   assert.equal(stack.length, 0);

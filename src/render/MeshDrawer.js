@@ -12,14 +12,20 @@ const RIM_HUE_BLEND = 0.35; // max fraction an edge's hue shifts toward the ligh
 const _scratchPool = [];
 function _getScratch(n) {
   for (let i = 0; i < _scratchPool.length; i++) {
-    if (_scratchPool[i].length >= n) return _scratchPool.splice(i, 1)[0];
+    // A returned array IS a mesh's public vertex list, not just storage
+    // capacity. Larger arrays carry foreign transformed vertices into
+    // deformation and support bounds even if their edges never use them.
+    if (_scratchPool[i].length === n) return _scratchPool.splice(i, 1)[0];
   }
   const arr = new Array(n);
   for (let j = 0; j < n; j++) arr[j] = { x: 0, y: 0 };
   return arr;
 }
 function _releaseScratch(arr) {
-  if (_scratchPool.length < 8) _scratchPool.push(arr);
+  // Retain recently used shapes when the bounded pool is full. Otherwise
+  // a new cardinality would allocate forever behind eight unused sizes.
+  if (_scratchPool.length === 8) _scratchPool.shift();
+  _scratchPool.push(arr);
 }
 
 /** Shortest signed hue delta from a to b, in degrees, through whichever direction around the wheel is shorter. */

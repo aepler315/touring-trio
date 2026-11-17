@@ -212,6 +212,8 @@ const landscapeHintEl = document.getElementById('landscapeHint');
 const debugOverlayEl = document.getElementById('debugOverlay');
 const fpsHudEl = document.getElementById('fpsHud');
 const pauseBtnEl = document.getElementById('pauseBtn');
+const previousTrackBtnEl = document.getElementById('previousTrackBtn');
+const nextTrackBtnEl = document.getElementById('nextTrackBtn');
 const stopBtnEl = document.getElementById('stopBtn');
 const fullscreenBtnEl = document.getElementById('fullscreenBtn');
 const btLatencyBtnEl = document.getElementById('btLatencyBtn');
@@ -430,6 +432,8 @@ let completedReelFrames = [];
 const reelSaver = createReelSaver();
 let playbackPrefs = { shuffle: settings.get('shuffle'), continuous: settings.get('continuous') };
 const playbackSequence = new PlaybackSequence();
+let trackNavigationContext = null;
+let trackNavigationBusy = false;
 const continuousStatusEl = document.getElementById('continuousPlaybackStatus');
 const cancelContinuousBtnEl = document.getElementById('cancelContinuousPlaybackBtn');
 let continuousPhase = 'idle';
@@ -465,6 +469,7 @@ function applyPlaybackPref(key, value) {
   if (playbackToggles[key]) playbackToggles[key].checked = value;
   if (key === 'shuffle') playbackSequence.reset();
   if (key === 'continuous' && !value) continuousPlayback.cancel();
+  syncTrackNavigation();
 }
 cancelContinuousBtnEl?.addEventListener('click', () => continuousPlayback.cancel('Next song cancelled.'));
 /** The last save's PNGs, offered as links the player clicks: a download
@@ -1258,6 +1263,55 @@ function updateFullscreenBtn() {
 }
 if (fullscreenBtnEl) fullscreenBtnEl.addEventListener('click', () => toggleFullscreen());
 if (pauseBtnEl) pauseBtnEl.addEventListener('click', () => togglePause());
+
+function syncTrackNavigation() {
+  const blocked = !running || playbackPreparing || trackNavigationBusy || snapshotBusy || reelSaver.busy
+    || videoExportSession.busy || bulkExportArmed || songRecorder?.recording || songRecorder?.finalizing || pendingCaptureOptions;
+  const context = trackNavigationContext;
+  let hasNext = false;
+  if (context?.source === 'library' && context.root === musicLibrary.root) {
+    hasNext = musicLibrary.tracks.some(track => track.key !== context.key);
+  } else if (context?.source === 'plex') {
+    const index = context.tracks.indexOf(context.key);
+    hasNext = index >= 0 && index < context.tracks.length - 1;
+  }
+  if (previousTrackBtnEl) previousTrackBtnEl.disabled = !!blocked || !lastTimelineData;
+  if (nextTrackBtnEl) {
+    nextTrackBtnEl.disabled = !!blocked || !hasNext;
+    nextTrackBtnEl.title = hasNext ? 'Next track' : 'Next track — choose songs from a music library';
+  }
+}
+
+async function navigateTrack(direction) {
+  if (direction !== 'previous' && direction !== 'next') return;
+  wakeHud(); syncTrackNavigation();
+  const button = direction === 'previous' ? previousTrackBtnEl : nextTrackBtnEl;
+  if (!button || button.disabled) return;
+  const context = trackNavigationContext;
+  // Standard media behavior: Previous restarts an established song, then a
+  // second press near its beginning moves to the previous recording.
+  if (direction === 'previous' && ((audioEngine?.nowMs ?? 0) > 3000 || !context)) { seekSong(0); return; }
+  let libraryTrack = null, plexTrack = null;
+  if (context?.source === 'library' && context.root === musicLibrary.root) {
+    const options = { shuffle: playbackPrefs.shuffle, previousId: context.key };
+    libraryTrack = direction === 'previous' ? playbackSequence.previous(musicLibrary.tracks, options)
+      : playbackSequence.next(musicLibrary.tracks, options);
+  } else if (context?.source === 'plex') {
+    const index = context.tracks.indexOf(context.key), offset = direction === 'previous' ? -1 : 1;
+    if (index >= 0) plexTrack = context.tracks[index + offset] || null;
+  }
+  if (!libraryTrack && !plexTrack) { if (direction === 'previous') seekSong(0); return; }
+  continuousPlayback.cancel(); unlockAudio();
+  trackNavigationBusy = true; syncTrackNavigation();
+  try {
+    if (libraryTrack) await playLibraryTrack(libraryTrack, { continuationWorldId: DEFAULT_WORLD_ID, navigationDirection: direction });
+    else await selectPlexTrack(plexTrack, { tracks: context.tracks, navigation: true });
+  } catch (error) { showErrorBanner('Could not change tracks: ' + (error?.message || error)); }
+  finally { trackNavigationBusy = false; syncTrackNavigation(); }
+}
+previousTrackBtnEl?.addEventListener('click', () => navigateTrack('previous'));
+nextTrackBtnEl?.addEventListener('click', () => navigateTrack('next'));
+
 if (stopBtnEl) stopBtnEl.addEventListener('click', () => backToTitle());
 
 // --- Car mode: display timeout and fullscreen survival (KeepAwake.js) ---
@@ -1537,7 +1591,7 @@ function offerWorldsThenStart(data, extra = {}) {
     // A composed range gets a bounded wait (SONG_RANGE_WAIT_MS) so the home
     // terrain is always ready by BIOME_WAIT_MS; exports wait for all of it.
     pendingForRange.terrainReady = prepareTouringTerrain(() => prepareSongTerrain(profile, seed, undefined,
-      { ...(exporting ? { songRangeWaitMs: Infinity } : {}), signature })).then((terrain) => {
+      { ...(exporting ? { songRangeWaitMs: Infinity } : {}), signature }), touringSceneEnabled(), undefined, seed).then((terrain) => {
       if (terrain?.signaturePerformance) terrain.signaturePerformance = {
         ...terrain.signaturePerformance, sourceSha256: data.sourceSha256 || null,
       };
@@ -2266,7 +2320,8 @@ function startTimeline(timelineData, extra = {}) {
     get settings() { return settings.describe(); },
     get playbackPreparing() { return playbackPreparing; },
     get renderReady() { return renderReadyPromise; },
-    get continuousPlaybackState() { return { ...continuousPlayback.snapshot, ...playbackPrefs,
+    get trackNavigationState() { return { source: trackNavigationContext?.source || null, currentTrackId: trackNavigationContext?.key || null, busy: trackNavigationBusy }; },
+  get continuousPlaybackState() { return { ...continuousPlayback.snapshot, ...playbackPrefs,
       currentTrackId: lastLibraryTrackId, trackCount: musicLibrary.tracks.length }; },
     get renderReadiness() { return { status: renderPlayback.status, reason: renderPlayback.error?.message || null }; },
     get displayPrefs() { return { ...displayPrefs }; },
@@ -2929,6 +2984,7 @@ async function loadAudioFiles(files, { selection = null, sourceMetadata = null, 
     lastSongName = sessionSongName(data, selectedFiles[0].name);
     lastAudioBuffer = audioBuffer;
     loadAudioFiles._preparedData = data;
+    if (selection.source !== 'library' && selection.source !== 'plex') trackNavigationContext = null;
     onPrepared?.();
     offerWorldsThenStart(data, { playBuffer: audioBuffer, lyricsReady,
       recordingSettings: selectionExportSettings.get(selection), ...playbackOptions,
@@ -4086,12 +4142,14 @@ const HUD_FADE_MS = 3000;
 let hudAwake = true;
 let hudSleepAtMs = 0;
 function wakeHud() {
+  syncTrackNavigation();
   hudSleepAtMs = performance.now() + HUD_FADE_MS;
   if (hudAwake) return;
   hudAwake = true;
   hudRightEl?.classList.remove('hud-faded');
   hudLeftEl?.classList.remove('hud-faded');
 }
+
 function hudIdleTick(nowRafMs) {
   // A recording holds the HUD open. The stop control is in there, and a
   // faded HUD sits under the canvas -- so letting it fade would mean the
@@ -5031,7 +5089,7 @@ function closeLibrary({ cancelScan = true } = {}) {
 /** Turn a stored track back into the drop that the whole load path already
  *  understands, so a library play and a dropped file are the same thing
  *  from here on. */
-async function playLibraryTrack(track, { automaticTicket = null, continuationWorldId = null } = {}) {
+async function playLibraryTrack(track, { automaticTicket = null, continuationWorldId = null, navigationDirection = null } = {}) {
   if (!track) return;
   if (automaticTicket && !continuousPlayback.isCurrent(automaticTicket)) return;
   if (!automaticTicket) unlockAudio();
@@ -5069,7 +5127,12 @@ async function playLibraryTrack(track, { automaticTicket = null, continuationWor
       playbackOptions: continuationWorldId ? { automaticTicket, continuationWorldId, onAutomaticStart: automaticStarted } : null });
     if (loaded !== true || !audioSelections.isCurrent(selection)) return false;
     const result = automaticTicket ? await started : true;
-    if (audioSelections.isCurrent(selection) && (!automaticTicket || result?.status === 'ready')) lastLibraryTrackId = track.key;
+    if (audioSelections.isCurrent(selection) && (!automaticTicket || result?.status === 'ready')) {
+      lastLibraryTrackId = track.key;
+      playbackSequence.played(track.key, { direction: navigationDirection || (automaticTicket ? 'next' : null) });
+      trackNavigationContext = { source: 'library', key: track.key, root };
+      syncTrackNavigation();
+    }
     return result;
   } finally {
     automaticTicket?.signal.removeEventListener('abort', cancelAutomatic);
@@ -5649,6 +5712,7 @@ if (!window.__SMW) window.__SMW = {
   get rangeRenderer() { return rangePresentation?.mode || rangeMode.mode; },
   get rangeState() { return rangeStateSnapshot(); },
   get rangeTourStatus() { return currentTourControlState(); },
+  get trackNavigationState() { return { source: trackNavigationContext?.source || null, currentTrackId: trackNavigationContext?.key || null, busy: trackNavigationBusy }; },
   get continuousPlaybackState() { return { ...continuousPlayback.snapshot, ...playbackPrefs,
     currentTrackId: lastLibraryTrackId, trackCount: musicLibrary.tracks.length }; },
 };
@@ -5658,7 +5722,9 @@ let plexSource = null;
 let plexPanel = null;
 let plexSelection = null;
 let plexRetry = null;
-async function selectPlexTrack(ratingKey) {
+async function selectPlexTrack(ratingKey, { tracks = null, navigation = false } = {}) {
+  const queue = tracks ? tracks.map(track => String(track.ratingKey ?? track))
+    : trackNavigationContext?.source === 'plex' ? trackNavigationContext.tracks : [String(ratingKey)];
   const selection = beginAudioSelection('plex');
   plexSelection = selection;
   plexRetry = null;
@@ -5677,12 +5743,21 @@ async function selectPlexTrack(ratingKey) {
     });
     if (!audioSelections.isCurrent(selection)) return;
     plexPanel.setLoading('Preparing recording…');
-    const loaded = await handleFiles([result.file], { selection, sourceMetadata: result.sourceMetadata, onPrepared: () => plexPanel.close() });
+    const loaded = await handleFiles([result.file], { selection, sourceMetadata: result.sourceMetadata,
+      onPrepared: () => plexPanel.close(),
+      playbackOptions: navigation ? { continuationWorldId: DEFAULT_WORLD_ID } : null });
     if (loaded === false && audioSelections.isCurrent(selection)) throw new Error('This browser could not decode or prepare the recording. Choose another track, or try again.');
-    if (audioSelections.isCurrent(selection)) plexPanel.setLoading('', false);
+    if (audioSelections.isCurrent(selection)) {
+      plexPanel.setLoading('', false);
+      if (loaded === true) {
+        trackNavigationContext = { source: 'plex', key: String(ratingKey), tracks: [...queue] };
+        syncTrackNavigation();
+      }
+    }
   } catch (error) {
     if (!audioSelections.isCurrent(selection)) return;
     plexPanel.setLoading(error.message || 'Could not load this recording.', false);
+    if (navigation) showErrorBanner(error.message || 'Could not load the selected track.');
     plexRetry = { selection, ratingKey };
     plexPanel.retry.hidden = false;
     plexPanel.lastAction = () => {

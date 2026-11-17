@@ -9,7 +9,7 @@ import { EnsembleDirector } from './EnsembleDirector.js';
 import { CalmDirector } from './CalmDirector.js';
 import { VibeDirector } from './VibeDirector.js';
 import { ExcursionDirector } from './ExcursionDirector.js';
-import { GroundField } from '../world/GroundField.js';
+import { TouringGroundField } from '../world/TouringGroundField.js';
 import { TrioWander, TrioGaze } from './TrioWander.js';
 import { HypeDirector, slamAt } from './HypeDirector.js';
 
@@ -71,7 +71,7 @@ export class TrioPerformance {
     this.vibe = new VibeDirector(this.song.timeline);
     this.hype = new HypeDirector();
     this._sectionCursor = 0; this._dropCursor = 0;
-    this.ground = this.sharedGround || new GroundField(this.midio.groundY, { conductor: this.conductor, durationMs: this.song.durationMs, songSeed: this.seed });
+    this.ground = this.sharedGround || new TouringGroundField(this.midio.groundY, { conductor: this.conductor, durationMs: this.song.durationMs, songSeed: this.seed });
     // Midasus's journeys and their persistent atlas are reconstructed from
     // the song's origin, including the excursion budget and cooldowns.
     this.excursions = new ExcursionDirector(this.song.durationMs || 0);

@@ -997,6 +997,12 @@ html, body {
   opacity: 0;
   pointer-events: none;
 }
+.trackTransport {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.trackTransport > .iconbtn { min-width: 44px; min-height: 44px; }
 #settingsBtn, #fullscreenBtn {
   line-height: 1;
 }

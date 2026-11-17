@@ -144,7 +144,10 @@ export function presentationCamera(camera, presentation, biomes) {
  * drawing transform: physics, pool geometry and reflection contacts keep
  * their original coordinates and therefore move together. */
 export function groundPresentationOffsetY(presentation, biomes, height, supportY) {
-  if (biomes?.touringTrio && Number.isFinite(supportY)) return height * TOURING_SUPPORT_FRAC - supportY + SHAKE_MARGIN_PX;
+  if (biomes?.touringTrio) {
+    const base = biomes.groundField?.baseGroundY ?? supportY;
+    if (Number.isFinite(base)) return height * TOURING_SUPPORT_FRAC - base + SHAKE_MARGIN_PX;
+  }
   const weight = glacialViewWeight(presentation, biomes);
   if (!weight || !Number.isFinite(supportY)) return 0;
   return weight * Math.max(0, Math.min(height * 0.22, height * 0.915 - supportY + SHAKE_MARGIN_PX));
@@ -411,7 +414,9 @@ export class Renderer {
     // draws anything.
 
     ctx.restore(); // camera transform
-    if (sim.touringTrio && !this.deferTrioForeground) drawTouringForeground(ctx, outputFit, sim, this.trioCast, particleMul);
+    if (sim.touringTrio && !this.deferTrioForeground) {
+      drawTouringForeground(ctx, outputFit, sim, this.trioCast, particleMul, { worldX: pose.worldX });
+    }
 
     // Post FX that sample the pixel buffer need identity transform + full
     // physical canvas size (bloom / retro / freeze capture).

@@ -1,5 +1,9 @@
 # Real Teton Range backdrop
 
+The original Teton-only release described below is followed by
+[song-selected real range variety](touring-trio-range-variety.md). The current
+product retains one selected source and finite traversal per song.
+
 Touring Trio now pans a real mountain skyline behind the performers. The trio,
 physical foreground, support, camera and choreography retain the output-resolution
 wireframe presentation. Midio Pixel remains separate and unchanged.
@@ -18,9 +22,9 @@ geographic skyline, not a photographic panorama or a new live DEM download.
 Its 5,820-byte Float32 profile drives a direct Canvas painter inside the pixel
 scenic pass. A fixed 38% window traverses the finite scan steadily over heard song
 time. It clamps at both ends and never loops or re-fits each local window. Musical
-energy does not deform the geographic crest. Surface facets, colors and relief
-are artistic interpretation, with facets anchored to source stations so they pan
-with the range. The previous synthetic spectrum massif is suppressed while the
+energy does not deform the geographic crest. Interior spurs, coves, colors and relief
+are artistic interpretation. Branching divides are anchored to measured crest
+stations so they pan with the range; they do not claim surveyed depth. The previous synthetic spectrum massif is suppressed while the
 real range is present. Stars and the musical sky remain background atmosphere.
 
 The range appears in the **Backdrop details** disclosure, including the source
@@ -41,7 +45,11 @@ retry a failed module download. Export-first preparation waits for the source to
 
 The real backdrop bypasses procedural mountain strip prewarming and baking.
 It allocates no offscreen panorama, DEM grid or terrain GPU scene. Geometry is
-bounded to 513 crest points; optional facets shed with existing quality levels.
+bounded to 513 crest/shore points per contour and a small source-anchored set
+of branching spurs. Reduced quality omits one foothill layer. The separate
+Dancing Ridge uses 161 samples and no baked strip. Reflections run before the
+output-resolution bodies using eight self-blits (four at reduced quality),
+without an extra canvas. See [the depth and visibility review](touring-trio-depth-water.md).
 The inherited geographic comparison and procedural fallback keep their own paths.
 
 ## Verification evidence
@@ -87,8 +95,10 @@ skyline. Denied or unavailable source loading retains the procedural fallback.
 Rock faces and broken snow patches follow source stations, with continuously
 varying directional light. Snow and surface aspect are artwork, not additional
 measured terrain data. Low quality omits facets rather than bridging neighboring
-summits with enlarged snow bands. The lake repaints the same paths inverted at
-reduced opacity, without a panorama buffer, readback or terrain GPU allocation.
+summits with enlarged snow bands. The shared sliced-water pass mirrors the
+completed scenery, including these materials and the Dancing Ridge, without a
+panorama buffer, readback or terrain GPU allocation. This supersedes the earlier
+standalone inverted mountain repaint, keeping one reflection pass.
 The geographic comparison retains its separate presentation and grading.
 
 ### Natural-alpine verification

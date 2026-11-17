@@ -94,19 +94,27 @@ export class OrbitalDebris {
     const sat = Math.round(85 - 40 * rest);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.lineWidth = 1.3;
+    ctx.lineWidth = .9;
+    ctx.lineCap = 'round';
     const n = Math.min(this.shards.length, Math.max(0, Math.ceil(this.shards.length * mul)));
     for (let idx = 0; idx < n; idx++) {
       const s = this.shards[idx];
-      ctx.strokeStyle = `hsla(${hue},${sat}%,68%,0.55)`;
+      const color = `hsla(${hue},${sat}%,68%,0.48)`;
       ctx.beginPath();
-      for (let i = 0; i <= 3; i++) {
-        const a = s.rot + (i % 3) * (Math.PI * 2 / 3);
-        const px = s.x + Math.cos(a) * s.size;
-        const py = s.y + Math.sin(a) * s.size;
-        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      // Keep the orbit and note impulses, but let most debris read as tiny
+      // motes. Repeated triangle outlines competed with the three bodies.
+      if (idx % 3 === 0) {
+        const dx = Math.cos(s.rot) * s.size * .6;
+        const dy = Math.sin(s.rot) * s.size * .6;
+        ctx.strokeStyle = color;
+        ctx.moveTo(s.x - dx, s.y - dy);
+        ctx.lineTo(s.x + dx, s.y + dy);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = color;
+        ctx.arc(s.x, s.y, Math.max(.6, s.size * .16), 0, Math.PI * 2);
+        ctx.fill();
       }
-      ctx.stroke();
     }
     ctx.restore();
   }

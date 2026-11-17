@@ -12,17 +12,78 @@ export class PlaybackSequence {
     this.known = new Set();
     this.remaining = new Set();
     this.lastId = null;
+    this.history = [];
+    this.historyIndex = -1;
+  }
+
+  /** Commit only after playback has successfully selected/prepared this track.
+   * A transport direction distinguishes repeat identities and history entries
+   * skipped because a scan removed their files. */
+  played(trackId, { direction = null } = {}) {
+    if (trackId == null) return;
+    this.lastId = trackId;
+    this.remaining.delete(trackId);
+    if (this.history[this.historyIndex] === trackId) return;
+    const step = direction === 'previous' ? -1 : direction === 'next' ? 1 : 0;
+    if (step) {
+      for (let i = this.historyIndex + step; i >= 0 && i < this.history.length; i += step) {
+        if (this.history[i] === trackId) { this.historyIndex = i; return; }
+      }
+    } else {
+      for (const i of [this.historyIndex - 1, this.historyIndex + 1]) {
+        if (i >= 0 && this.history[i] === trackId) { this.historyIndex = i; return; }
+      }
+    }
+    this.history.splice(this.historyIndex + 1);
+    this.history.push(trackId);
+    if (this.history.length > 64) this.history.splice(0, this.history.length - 64);
+    this.historyIndex = this.history.length - 1;
+  }
+
+  /** A candidate only: failed/cancelled loads cannot move committed history. */
+  previous(tracks, { shuffle = true, previousId = null, excludedIds = new Set() } = {}) {
+    const byId = new Map();
+    for (const track of tracks || []) if (track?.key != null && !byId.has(track.key)) byId.set(track.key, track);
+    const previous = previousId ?? this.history[this.historyIndex] ?? this.lastId;
+    const historyCurrent = this.history[this.historyIndex] === previous;
+    if ((this.mode === null || this.mode === !!shuffle) && historyCurrent) {
+      for (let i = this.historyIndex - 1; i >= 0; i--) {
+        const track = byId.get(this.history[i]);
+        if (track && !excludedIds.has(track.key)) return track;
+      }
+    }
+    if (shuffle) return null;
+    const ordered = sortTracks([...byId.values()], 'title');
+    const start = ordered.findIndex(track => track.key === previous);
+    for (let offset = 1; offset <= ordered.length; offset++) {
+      const index = start < 0 ? ordered.length - offset : (start - offset + ordered.length) % ordered.length;
+      const track = ordered[index];
+      if (!excludedIds.has(track.key)) return track;
+    }
+    return null;
   }
 
   next(tracks, { shuffle = true, previousId = null, excludedIds = new Set() } = {}) {
     const mode = !!shuffle;
-    if (this.mode !== mode) { this.reset(); this.mode = mode; }
+    if (this.mode !== mode) {
+      // played() can commit the initial manual song before next() first runs.
+      // Preserve that history while initializing the first bag; a genuine
+      // preference change still resets both history and shuffle consumption.
+      if (this.mode !== null) this.reset();
+      this.mode = mode;
+    }
     const byId = new Map();
     for (const track of tracks || []) {
       if (track?.key != null && !byId.has(track.key)) byId.set(track.key, track);
     }
     const previous = previousId ?? this.lastId;
     const allowed = [...byId.values()].filter(track => !excludedIds.has(track.key));
+    if (this.history[this.historyIndex] === previous) {
+      for (let i = this.historyIndex + 1; i < this.history.length; i++) {
+        const track = byId.get(this.history[i]);
+        if (track && !excludedIds.has(track.key)) { this.lastId = track.key; return track; }
+      }
+    }
     if (!mode) {
       const ordered = sortTracks([...byId.values()], 'title');
       const start = ordered.findIndex(track => track.key === previous);

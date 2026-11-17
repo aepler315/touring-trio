@@ -16,6 +16,7 @@ function hud({ open = false, hidden = false, focused = false, snapshotBusy = fal
   const right = element(), left = element(), details = { ...element(), open, hidden, contains: target => target === details };
   let now = 0;
   const context = vm.createContext({ hudRightEl: right, hudLeftEl: left, rangeCaptionDetailsEl: details,
+    syncTrackNavigation() {},
     songRecorder: null, recalibration: { active: false }, btLatencyPopoverEl: null, snapshotBusy,
     document: { activeElement: focused ? details : null }, performance: { now: () => now } });
   vm.runInContext(binding, context);

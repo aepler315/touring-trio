@@ -196,10 +196,16 @@ export class MidioPerformer {
           this.spinDeg = 720 * progress;
           break;
         case 'backflip':
-          flipFactor = Math.cos(progress * Math.PI); // the 2D flip illusion
+          // A planar glyph has no side face: the old cosine "flip"
+          // collapsed the entire body and eye to a line at every apex,
+          // then left him inverted until landing. Roll through a complete
+          // reverse turn with a modest tuck instead, retaining his volume.
+          this.spinDeg = -360 * progress;
+          flipFactor = 1 - 0.12 * Math.sin(progress * Math.PI) ** 2;
           break;
         case 'doubleflip': // two full flips, upright again before descent
-          flipFactor = Math.cos(progress * 2 * Math.PI);
+          this.spinDeg = -720 * progress;
+          flipFactor = 1 - 0.16 * Math.sin(progress * Math.PI) ** 2;
           break;
         case 'corkscrew': // a spin that drills: rotation + a width pinch
           this.spinDeg = 360 * progress;

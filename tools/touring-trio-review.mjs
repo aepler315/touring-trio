@@ -1,7 +1,7 @@
 // Real audio, fixed export clock, muted isolated browser. This records picture,
 // operation and ownership evidence; export wall time is never delivered FPS.
 // node tools/touring-trio-review.mjs --out .smoke/review [--audio song.wav]
-//   [--before ../touring-trio-sources/midio-pixel] [--browser chrome.exe]
+//   [--before CHECKOUT --before-touring] [--browser chrome.exe]
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { snapshotSource, serveSnapshot, sha256 } from './lib/visual-evaluation-server.mjs';
 import { seedBrowserConstruction, installSeedReceiver } from './lib/landscape-browser.mjs';
 import { blankFrame } from './lib/visual-evaluation.mjs';
+import { TOURING_RANGES } from '../src/world/TouringRangeCatalog.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const REVIEW_TIMES_MS = Object.freeze([8000, 64000, 180000, 340000, 500000]);
@@ -17,16 +18,18 @@ const DEFAULT_AUDIO = 'C:/Users/aeple/midio-dual-summits/.smoke/dual-summits-aft
 export function parseReviewArgs(argv) {
   if (argv.length === 1 && ['--help', '-h'].includes(argv[0])) return { help: true };
   const args = { source: root, audio: DEFAULT_AUDIO, times: [...REVIEW_TIMES_MS], width: 1280, height: 720,
-    grid: 'classicPlus', seed: 315, quality: 0, hardware: false };
+    grid: 'classicPlus', seed: 315, quality: 0, hardware: false, beforeTouring: false };
   const keys = new Set(['out', 'source', 'before', 'audio', 'times', 'width', 'height', 'grid', 'seed', 'quality', 'browser']);
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--hardware-gpu') { args.hardware = true; continue; }
+    if (argv[i] === '--before-touring') { args.beforeTouring = true; continue; }
     const key = argv[i].slice(2);
     if (!argv[i].startsWith('--') || !keys.has(key)) throw new Error(`unknown argument ${argv[i]}`);
     if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw new Error(`missing value for ${argv[i]}`);
     args[key] = argv[++i];
   }
   if (!args.out) throw new Error('--out NEW_DIRECTORY is required');
+  if (args.beforeTouring && !args.before) throw new Error('--before-touring requires --before CHECKOUT');
   if (typeof args.times === 'string') args.times = args.times.split(',').map(Number);
   if (!args.times.length || args.times.length > 20 || args.times.some(t => !Number.isFinite(t) || t < 0)
     || new Set(args.times).size !== args.times.length) throw new Error('times must be distinct nonnegative milliseconds');
@@ -66,13 +69,24 @@ export function reviewProblems(run) {
     const at = `${frame.timeMs} ms`;
     if (frame.blank) problems.push(`blank frame at ${at}`);
     if (run.mode === 'target') {
+      if (frame.midioBounds && !frame.midioBounds.visible) problems.push(`rendered Midio is offscreen or invalid at ${at}`);
       for (const name of ['midio', 'midasus', 'broshi']) if (!frame.actors?.[name]) problems.push(`missing ${name} draw at ${at}`);
       if (frame.terrainProfiles || frame.songTerrain) problems.push(`real terrain profiles instantiated at ${at}`);
-      if (frame.backdrop?.id !== 'tetons') problems.push(`missing real Teton backdrop at ${at}`);
+      const source = TOURING_RANGES.find(range => range.id === frame.backdrop?.id);
+      if (!source) problems.push(`missing real range backdrop at ${at}`);
+      else if (frame.backdrop.sourceChecksum !== source.sourceChecksum) problems.push(`unverified range source at ${at}`);
       if (frame.backdrop?.stripSets) problems.push(`unused mountain strip bitmaps at ${at}`);
+      if (run.requireFullResolutionRidge && (frame.dancingRidge?.resolution !== 'output'
+        || frame.dancingRidge?.extraCanvasBytes !== 0)) problems.push(`Dancing Ridge is not a direct output layer at ${at}`);
     }
     const r = frame.residency;
     if (r && (r.overcommits || r.liveBytes + r.pendingBytes > r.budgetBytes)) problems.push(`graphics overcommit at ${at}`);
+  }
+  if (run.mode === 'target' && run.skylineRequests?.length) {
+    const expected = new Set((run.frames || []).map(frame => `/src/world/terrain/ranges/${frame.backdrop?.id}.js`));
+    if (expected.size !== 1 || run.skylineRequests.length !== 1 || !expected.has(run.skylineRequests[0])) {
+      problems.push('unexpected or duplicate skyline payloads');
+    }
   }
   for (const seek of run.seekChecks || []) if (!seek.equalPixels || !seek.equalState) problems.push(`nondeterministic cold seek at ${seek.timeMs} ms`);
   return problems;
@@ -81,7 +95,7 @@ export function reviewProblems(run) {
 function entryUrl(url, args, mode) {
   const entry = new URL(url);
   const controls = { bulkExport: 1, exportW: args.width, exportH: args.height, seed: args.seed,
-    perf: 'high', touringScene: mode === 'target' ? '1' : '0', rangeRenderer: 'legacy', rangeTour: 'off',
+    perf: 'high', touringScene: mode === 'target' || args.beforeTouring ? '1' : '0', rangeRenderer: 'legacy', rangeTour: 'off',
     songRange: 'off', lyricGrounding: 'off' };
   for (const [key, value] of Object.entries(controls)) entry.searchParams.set(key, value);
   return entry.href;
@@ -146,7 +160,8 @@ async function captureFrame(page, timeMs, args) {
     if (cast) cast.draw = function (context, ...parameters) {
       const m = context.getTransform();
       actorView = { matrix: [m.a, m.b, m.c, m.d, m.e, m.f], width: context.canvas.width,
-        alpha: context.globalAlpha, composite: context.globalCompositeOperation };
+        alpha: context.globalAlpha, composite: context.globalCompositeOperation,
+        presentation: parameters[2] ? { ...parameters[2] } : null };
       return originalCastDraw.call(this, context, ...parameters);
     };
     const before = performance.now();
@@ -170,7 +185,7 @@ async function captureFrame(page, timeMs, args) {
     // The image inspection read is deliberately outside operation counters.
     const thumbnail = [...ctx.getImageData(0, 0, 64, 36).data];
     const pngData = canvas.toDataURL('image/png').split(',')[1];
-    let actorPngData = null;
+    let actorPngData = null, midioBounds = null;
     if (cast && actorView) {
       // A transparent ground-pass reference, after the measured frame. It
       // deliberately omits the deep-sky voyage, which belongs to the full
@@ -180,15 +195,37 @@ async function captureFrame(page, timeMs, args) {
       actorCtx.setTransform(...actorView.matrix.map(value => value * scale));
       actorCtx.globalAlpha = actorView.alpha; actorCtx.globalCompositeOperation = actorView.composite;
       const savedCount = cast.drawCount, savedDraw = cast.lastDraw;
-      try { cast.draw(actorCtx, sim, 1); }
-      finally { cast.drawCount = savedCount; cast.lastDraw = savedDraw; }
+      const originalMidioDraw = cast._drawMidio;
+      if (typeof originalMidioDraw === 'function') cast._drawMidio = function (target, ...args) {
+        const move = target.moveTo, line = target.lineTo;
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, points = 0, finite = true;
+        const record = (x, y) => {
+          const m = target.getTransform(), px = m.a * x + m.c * y + m.e, py = m.b * x + m.d * y + m.f;
+          if (!Number.isFinite(px) || !Number.isFinite(py)) { finite = false; return; }
+          minX = Math.min(minX, px); maxX = Math.max(maxX, px);
+          minY = Math.min(minY, py); maxY = Math.max(maxY, py); points++;
+        };
+        target.moveTo = function (x, y) { record(x, y); return move.call(this, x, y); };
+        target.lineTo = function (x, y) { record(x, y); return line.call(this, x, y); };
+        try { return originalMidioDraw.call(this, target, ...args); }
+        finally {
+          target.moveTo = move; target.lineTo = line;
+          midioBounds = { minX, minY, maxX, maxY, points, finite,
+            visible: finite && points > 0 && maxX > 0 && maxY > 0 && minX < width && minY < height };
+        }
+      };
+      try { cast.draw(actorCtx, sim, 1, actorView.presentation); }
+      finally { cast._drawMidio = originalMidioDraw; cast.drawCount = savedCount; cast.lastDraw = savedDraw; }
       actorPngData = isolated.toDataURL('image/png').split(',')[1];
     }
-    return { timeMs, actualTimeMs: clock.timeMs, redrawWallMs, operations, actors,
+    return { timeMs, actualTimeMs: clock.timeMs, redrawWallMs, operations, actors, midioBounds,
       terrainProfiles: Object.keys(mgr.terrainProfiles || {}).length, songTerrain: !!mgr.songTerrain,
       backdrop: mgr.touringRangeDraw ? { ...mgr.touringRangeDraw,
         sourceChecksum: mgr.touringBackdrop?.sourceChecksum, sourceSamples: mgr.touringBackdrop?.units.length,
         profileBytes: mgr.touringBackdrop?.units.byteLength, stripSets: mgr.strips.entries.size } : null,
+      nightSky: structuredClone(mgr.touringStarDraw || null),
+      skySecrets: structuredClone(mgr.touringMessageDraw || null),
+      dancingRidge: structuredClone(mgr.touringDancingDraw || null),
       residency: mgr.residency?.snapshot?.() || null, quality: smw.perfLevel,
       state: { heardTimeMs: sim.heardTimeMs, worldX: sim.worldX, worldId: sim.worldId,
         actorClockMs: sim.trio?.clockMs ?? null, actorWorldX: sim.trio?.worldX ?? null,
@@ -215,6 +252,8 @@ async function reviewSource(browser, source, mode, args, out, installCounters) {
   const snapshot = await snapshotSource(source);
   const server = await serveSnapshot(snapshot);
   const run = { mode, source: path.resolve(source), sourceDigest: snapshot.digest,
+    requireFullResolutionRidge: mode === 'target',
+    sceneMode: mode === 'target' || args.beforeTouring ? 'touring' : 'engineering-landscape',
     terrainRequests: [], skylineRequests: [], externalRequests: [], errors: [], frames: [], seekChecks: [],
     scope: 'Fixed export clock; operation counts and accounted graphics bytes. Redraw wall times include host rasterization and are not live FPS or GPU timings.' };
   let context;
@@ -230,7 +269,7 @@ async function reviewSource(browser, source, mode, args, out, installCounters) {
     const origin = new URL(server.url).origin;
     await context.route('**/*', route => {
       const url = new URL(route.request().url());
-      if (mode === 'target' && url.pathname === '/src/world/terrain/ranges/tetons.js') run.skylineRequests.push(url.pathname);
+      if (mode === 'target' && TOURING_RANGES.some(range => url.pathname === `/src/world/terrain/ranges/${range.id}.js`)) run.skylineRequests.push(url.pathname);
       else if (isTerrainPayload(url.href)) run.terrainRequests.push(url.pathname);
       if (url.origin === origin || ['data:', 'blob:'].includes(url.protocol)) return route.continue();
       run.externalRequests.push(url.origin + url.pathname);
@@ -301,7 +340,7 @@ async function reviewSource(browser, source, mode, args, out, installCounters) {
 export async function main(argv = process.argv.slice(2)) {
   const args = parseReviewArgs(argv);
   if (args.help) {
-    console.log('Usage: node tools/touring-trio-review.mjs --out NEW_DIR [--source CHECKOUT] [--before CHECKOUT] [--audio WAV] [--times 8000,64000,180000,340000,500000] [--width 1280 --height 720] [--grid classicPlus] [--quality 0] [--seed 315] [--browser FILE] [--hardware-gpu]');
+    console.log('Usage: node tools/touring-trio-review.mjs --out NEW_DIR [--source CHECKOUT] [--before CHECKOUT --before-touring] [--audio WAV] [--times 8000,64000,180000,340000,500000] [--width 1280 --height 720] [--grid classicPlus] [--quality 0] [--seed 315] [--browser FILE] [--hardware-gpu]');
     return;
   }
   const out = path.resolve(args.out);
