@@ -9,6 +9,7 @@ import { prepareTouringTerrain } from '../src/world/TouringScene.js';
 import { evenExportSize } from '../src/render/BulkExport.js';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { hexToRgb } from '../src/utils/color.js';
 
 const raw = { version: 1, meta: { source: 'test scan', sourceChecksum: 'a'.repeat(64) },
   layers: { L2: { spacingM: 30, angleMin: 0, angleMax: 1, angles: [0, .25, 1, .5, 0] } } };
@@ -107,4 +108,74 @@ test('the pixel painter never touches bodies, support, camera or image buffers',
   assert.ok(calls.some(c => c[0] === 'fill'));
   assert.ok(calls.filter(c => c[0] === 'fill').length < 70);
   assert.ok(!calls.some(c => ['drawImage', 'getImageData', 'setTransform'].includes(c[0])));
+});
+
+test('quality shedding omits material facets without bridging unrelated skyline stations', async () => {
+  const range = await loadTouringRange();
+  const viewport = { width: 1408, height: 848 };
+  const options = { timeMs: 64000, durationMs: 520000 };
+  const canonicalWidth = 12 / rangePanAt(range, options.timeMs, options.durationMs).span * viewport.width;
+  for (const quality of [0, 4, 6]) {
+    const paths = []; let points = [];
+    const ctx = new Proxy({ globalAlpha: 1,
+      createLinearGradient: () => ({ addColorStop() {} }),
+      beginPath() { points = []; },
+      moveTo(x, y) { points.push([x, y]); },
+      lineTo(x, y) { points.push([x, y]); },
+      fill() { paths.push(points); },
+    }, { get: (object, key) => key in object ? object[key] : () => {} });
+    drawTouringRange(ctx, viewport, range, { ...options, quality });
+    const materials = paths.filter(points => points.length === 4 || points.length === 5);
+    assert.ok(materials.length > 0);
+    for (const points of materials) {
+      assert.ok(Math.abs(points[1][0] - points[0][0] - canonicalWidth) < 1e-8,
+        'every rock/snow facet keeps its canonical source width');
+    }
+  }
+});
+
+test('the lake reuses the exact material paths and the painter restores caller state', async () => {
+  const paths = [], transforms = [], stack = []; let points = [];
+  const ctx = new Proxy({ globalAlpha: .7, globalCompositeOperation: 'screen',
+    createLinearGradient: () => ({ addColorStop() {} }),
+    save() { stack.push([this.globalAlpha, this.globalCompositeOperation]); },
+    restore() { [this.globalAlpha, this.globalCompositeOperation] = stack.pop(); },
+    translate(...args) { transforms.push(['translate', ...args]); },
+    scale(...args) { transforms.push(['scale', ...args]); },
+    beginPath() { points = []; },
+    moveTo(x, y) { points.push([x, y]); },
+    lineTo(x, y) { points.push([x, y]); },
+    fill() { paths.push({ points, alpha: this.globalAlpha }); },
+  }, { get: (object, key) => key in object ? object[key] : () => {} });
+  drawTouringRange(ctx, { width: 1280, height: 720 }, await loadTouringRange(),
+    { timeMs: 64000, durationMs: 520000, quality: 0 });
+  const half = paths.length / 2;
+  assert.ok(Number.isInteger(half));
+  assert.deepEqual(paths.slice(0, half).map(p => p.points), paths.slice(half).map(p => p.points));
+  assert.ok(paths.slice(0, half).every(p => Math.abs(p.alpha - .21) < 1e-10));
+  assert.ok(paths.slice(half).every(p => p.alpha === .7));
+  assert.deepEqual(transforms, [['translate', 0, 720 * .56 * 2], ['scale', 1, -1]]);
+  assert.equal(ctx.globalAlpha, .7);
+  assert.equal(ctx.globalCompositeOperation, 'screen');
+  assert.equal(stack.length, 0);
+});
+
+test('adjacent noon light positions cannot flip whole-range material lighting', async () => {
+  const range = await loadTouringRange();
+  const colorsAt = lightX => {
+    const colors = [];
+    const ctx = new Proxy({ globalAlpha: 1,
+      createLinearGradient: () => ({ addColorStop() {} }),
+      fill() { colors.push(hexToRgb(this.fillStyle)); },
+    }, { get: (object, key) => key in object ? object[key] : () => {} });
+    drawTouringRange(ctx, { width: 1280, height: 720 }, range,
+      { timeMs: 64000, durationMs: 520000, lightX });
+    return colors;
+  };
+  const left = colorsAt(.499999), right = colorsAt(.500001);
+  assert.equal(left.length, right.length);
+  left.forEach((color, i) => {
+    for (const channel of ['r', 'g', 'b']) assert.ok(Math.abs(color[channel] - right[i][channel]) <= 1);
+  });
+  assert.notDeepEqual(colorsAt(.1), colorsAt(.9), 'lighting still follows the sun over the day');
 });
