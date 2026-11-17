@@ -8,8 +8,9 @@
 //   LAND    the jump scheduled from the previous LAUNCH touches down here
 //   AIR     a kick he flies over (dense or fast kicks)
 //   STOMP   he is on the floor: a squash on the kick, deeper on the 1
-//   LEGACY  the grid is not live at this kick (or its kicks do not sit on
-//           it, see onGridShare): today's onKick, unchanged
+//   LEGACY  the grid is not live at this kick, its kicks do not sit on it
+//           (onGridShare), or the kick is isolated (no kick within D_MAX
+//           before it or D_MIN-D_MAX after it): today's onKick, unchanged
 //
 // The accent that decides a launch is scored at the LANDING kick: he coils,
 // takes off before a strong beat and lands on the strong beat. Scored at the
@@ -247,6 +248,18 @@ export class GrooveMap {
         if (cnt >= ON_GRID_SHARE_MIN_KICKS && on < ON_GRID_SHARE_MIN * cnt) lowShare[i] = 1;
       }
       for (let i = 0; i < n; i++) if (lowShare[i]) { live[i] = 0; this.pos[i] = -1; }
+    }
+    // An isolated kick (none within D_MAX before it, and none D_MIN-D_MAX
+    // after it to land on) gives the grammar nothing to schedule: it would
+    // only ever stomp, so it is today's kick, a jump on an isolated accent
+    // (sparse kicks; a 3/4 bar longer than D_MAX with kicks on the 1 only).
+    // The last kick of a run keeps its stomp.
+    for (let i = 0, j = 0; i < n; i++) {
+      if (j <= i) j = i + 1;
+      while (j < n && times[j] - times[i] < D_MIN) j++;
+      const landing = j < n && times[j] - times[i] <= D_MAX;
+      const before = i > 0 && times[i] - times[i - 1] <= D_MAX;
+      if (live[i] && !landing && !before) { live[i] = 0; this.pos[i] = -1; }
     }
     this.onGridShare = liveKicks ? onGridLive / liveKicks : 0;
     let wLo = 0, wHi = 0;

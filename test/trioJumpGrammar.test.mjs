@@ -623,3 +623,16 @@ test('a re-launch inside a grammar flight keeps that take-off\'s trick decision'
   const b = run(false);
   assert.equal(b.after, b.first, 'and no cut mid-trick either');
 });
+
+test('isolated kicks (nothing to land on within D_MAX) keep today\'s jump instead of only stomping', () => {
+  // 3/4 at 140 bpm with kicks on the 1 only: a bar is 1286 ms, past D_MAX.
+  const song = trioSongInputs(gridSong({ bpm: 140, numerator: 3, kicks: 'waltz', bars: 32 }));
+  const trio = trioFor(song);
+  assert.equal(trio.groove, null, 'every kick is today\'s, so no map');
+  const g = scoreTrioSync({ TrioPerformance, song }).characters.midio;
+  const r = scoreTrioSync({ TrioPerformance, song, trioOptions: { trioGroove: 'reactive' } }).characters.midio;
+  assert.ok(g.jumpsPerMin > 30 && g.jumpsPerMin === r.jumpsPerMin, `${g.jumpsPerMin} jumps/min, reactive ${r.jumpsPerMin}`);
+  // The last kick of a run still stomps (four-120 ends on a grounded kick).
+  const f = trioFor(songs['four-120']).groove;
+  assert.equal([...f.role].filter(x => x === KickRole.LEGACY).length, 0);
+});
