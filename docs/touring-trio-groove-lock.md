@@ -504,7 +504,8 @@ baseline ("before") is again `origin/main` `0b95b77` at
     pulseClarity is the share of the bar's felt beats with any RHYTHM onset
     within 70 ms.
   - A candidate jump from kick i lands on the first kick at least 380 ms ahead
-    (D_MIN). It is valid when that kick is at most 1200 ms ahead and live.
+    (D_MIN). *(Superseded by the fix pass: the strongest live kick 380–1200 ms
+    ahead, see "M2 fix pass" below.)* It is valid when that kick is at most 1200 ms ahead and live.
   - **The accent is scored at the landing kick** (deviation 1). The jump
     launches when all of these hold:
     - `accent ≥ lerp(.65, .3, I_bar)`
@@ -632,7 +633,11 @@ reading only scores better when the analysis bar phase is wrong by an odd beat.
 
 ### Tests (`test/trioJumpGrammar.test.mjs`, 17 tests)
 
-Every item from the plan is covered:
+The plan's test list is covered as below. The independent review found that
+several parts of M2 had no test that failed when they were removed (heat-pool
+gating, the stomp pre-dip, the coil lean, the quantized-height wiring, the bar
+floor, the off-grid penalty); the fix pass adds those tests (see "M2 fix
+pass"). The legacy-landing bound is still untested.
 
 - fixtures at 4/4 four-on-the-floor 90, 120 and 174 bpm, kicks on 1&3 at 120,
   a 3/4 waltz at 150, and free time
@@ -877,3 +882,214 @@ All checks ran at `5dfaca6` unless the row says otherwise.
 | shot-planner 50 ms flake | occurred once in `npm test` and passed on rerun; the gate was not changed |
 | JOYING device | not run |
 | independent review | not run: self-review only |
+
+### M2 fix pass (independent review of `9e9cc76..8711c55`)
+
+Commits `031b33d` (the fixes and their tests) and `12b33d1` (isolated kicks)
+on `feat/groove-lock`. Every finding was reproduced before it was fixed,
+with the reviewer's scratch scripts where they existed and replays of the
+fixtures, the generated songs and lead-note fixtures otherwise.
+
+| finding | verified | disposition |
+|---|---|---|
+| A lead air jump re-rolls a trick mid-flight, around the 10 s cooldown (medium) | confirmed: lead174 10 trick starts for 8 flagged, shortest gap 67 ms; leadwaltz 9 for 7, gap 8 ms | **fixed** two ways. The performer applies the grammar's `trickOk` / `heatOpen` only to the take-off that bears the current `launchSeq`; any later re-launch in the same grammar flight leaves the trick as it is (no re-roll, no cut, no `rand()` call). And no lead air jump fires inside a grammar flight (next row). Now lead174 8/8, shortest gap 11.0 s; leadwaltz 7/7, 12.0 s. Tests: lead notes at 174, 150 (3/4) and 120 bpm; a performer unit test for the re-launch. |
+| Same bug, reported from the code path (low) | duplicate of the above | **fixed** with it |
+| An air jump moves a grammar landing off its kick (low) | confirmed: leadwaltz air jump at 1125 ms moved the 1200 ms landing to 2283 ms (117 ms off a kick); 3 off-kick landings | **fixed**: lead air jumps are blocked while a grammar flight is airborne (`_grooveCtx.launchGrammar`). Air jumps still fire in non-live stretches (today's path, guarded as before against crossing a grammar take-off). Lead-note fixtures `lead-174` and `lead-waltz` join the sync fixture set; both land on a kick 100% of the time. Test: every grammar landing within one step of its scheduled `landIdx` kick, and no air jump in a grammar flight. |
+| A loud downbeat 230 ms after a weak kick can never be a landing (high) | confirmed: drop gaps with no launch 98.4–112.5 s (E 1.0), 45.9–57.9 s; 80.9% grounded at 9 jumps/min | **fixed**: each candidate jump lands on the strongest live kick 380–1200 ms ahead (the earliest of equals), and JumpController lands on exactly that kick (`landAtMs`). The lookahead now waits only for a stronger jump that this one would make unreachable, and prefers an on-grid take-off over one on the "and" when the jumps are equal. Drop, 98–113 s: 4 grammar launches (2 at `8711c55`), and the longest gap there is 105.5–111.6 s. The 45–58 s window is filled by the on-grid share fallback (12 of its 22 kicks are now today's kicks), not by this rule. Whole drop: 61.7% grounded at 20.9 jumps/min. The rule itself is proven by the test: kicks on 1, 2, 3 plus a soft off-grid kick 230 ms before each 1, where 100% of downbeats are landings (0 at `8711c55`). |
+| A bar phase off by an odd beat lands on the true backbeat (high) | confirmed: landings by true beat 0/14/0/36 (anthem), 0/10/0/11 (drop); truth downbeat ratio .61 and .88 | **fixed** below downbeatConfidence .5: the felt position whose on-beat bass notes are loudest on average is taken as the 1, when that rotation scores the metric weights at least 5% above the analysis phase and every position has ≥ 4 bass notes. Bass, because on these songs the kick velocity peaks on the true 4 (anthem .46 on analysis pos 0 = true 4) while the bass peaks on the true 1 in all three songs (anthem pos 1 .61, drop pos 3 .61, groove pos 0 .79). Rotation found: anthem 1, drop 3, groove 0, real mix 0. Landings by true beat now 21/0/9/0 and 12/0/5/0; truth downbeat ratio 1.38 and 1.53. Tests: an analysis bar 1 or 3 beats off at dc .2 with accented bass lands only on the true 1 and 3; flat bass or dc .8 keeps the analysis bar. **Validated on generator patterns only**; a real song whose bass does not root on the 1 would keep (or pick) the wrong parity. |
+| "Groove on the floor" barely happens on steady grids (medium) | confirmed: four-90 63/63/2, drift-112 95/95/2, one-three 47/47/2, waltz 32/32/0 (LAUNCH/LAND/STOMP) | **fixed where the plan's grounded band allows it, rejected at slow tempos.** Outside hot bars (I_bar ≤ .8) he stands one grounded kick or two felt beats between a landing and the next take-off, where one jump can span two felt beats (period ≤ D_MAX/2 = 600 ms, ≥ 100 bpm). four-120 and drift-112 now stomp on every bar (LAND 1, STOMP 2, take off on 3, fly over 4), 50–63% grounded. Hot bars keep the two-beat hop, so intensity sets the density (hot four-120: 2× the launches). four-90 and four-174 (felt 87 bpm) keep the hop cycle: D_MAX (1200 ms) is shorter than two beats there, so a stomp every bar would mean ~75% grounded, outside the plan's 30–65% band, and the band was kept. The waltz and 1&3 kicks already stand a full beat or more. The 1 is a landing, whose recoil (.19) is deeper than any stomp; a test checks the deepest squash of each bar falls on its 1 (≥ 90% of bars). **Cost:** while he flies over the 4, that beat has no visual accent, so Midio's BAS on four-120 and drift-112 falls from .986/.991 to .802/.755 (coverage .825/.771). The alternative, measured on a scratch mutant: take off on the 4 (one-beat jumps, stomps on 2 and 3) keeps BAS at .974/.957 but leaves him 81.3%/75.3% grounded, outside the plan's band. The band was kept; the owner can trade it back. |
+| No real recording with a live grid; sheets carry no beat labels (medium) | confirmed | **partly fixed.** A bounded search found one produced song mix on this machine (`rev-pipeline`'s 230 s source mix, private, not committed). Its grid is live (confidence p50 .40, 91% of samples > .05, dc .30), but the analysis keeps only 23 kicks with vel ≥ .2 in 230 s, so the grammar has almost nothing to schedule: 21 of them are isolated (now today's kicks, next row), 1 stomps, 1 lands. Sync row: grounded 0 → 24.2%, jumps 5.8 → 5.3/min, tricks 0, longest stretch with no grammar launch: the whole song. There is no tap truth for it. So it is a real-audio fallback check, **not** the steady-groove real song the M1 precondition asks for, which stays **open and blocks acceptance**. Contact sheets in this pass label each tile with the time, the true beat (generator truth) and Midio's state, with a marker over Midio. |
+| Tricks not limited to phrase starts (low) | confirmed | **fixed**: a trick landing must fall in the first two bars of a 4-bar phrase (two, for the same odd-bar parity reason as the heat pools), on top of pos 0, floored vel ≥ .8 and max(2 bars, 10 s). Test: every trick landing's bar % 4 < 2 and heat pools exactly at bar % 8 < 2. |
+| Zero launches when kicks sit a steady .13–.15 beat off the grid (medium) | confirmed: 0.15 beat → 0 launches, 100% grounded | **fixed**: the grid is re-centred on the song's median kick phase when it is within ±.25 beat (onGrid, pos and the pulseClarity window all move); and a live kick whose ±2-bar neighbourhood is less than 40% on-grid becomes today's kick (LEGACY). Sweep at 120 and 90 bpm: offsets 0–.25 beat all keep 23 (120) / 48 (90) launches; .3–.5 beat build no map (groove equals reactive). Test sweeps 0–.5 beat. |
+| Cold seek over the 5% budget (low) | confirmed | **recorded as an open budget item** (below). The fix pass adds nothing per step. |
+| Several parts of M2 had no failing test (low) | confirmed | **fixed** (tests below, each checked against a mutant). The coverage claim in "Tests" is softened. |
+| Non-launch kicks do not advance the halftime parity (low) | confirmed in code | **fixed**: `noteKickTiming(tMs, countKick)` (opt-in; the default is unchanged) counts grammar non-launch kicks, so a later LEGACY stretch ghosts with today's parity. Test: `kickCount` equals the kick count after a grammar song. |
+| "Zero render ops" in the plan vs −49 to +29 ops per still (low) | confirmed: pose-dependent | **wording fixed**: M2 adds no new draw path, canvas or readback; op counts move with the pose. |
+
+One more change came out of the real mix. A kick with no kick within D_MAX
+before it and none 380–1200 ms after it gives the grammar no landing, so it
+only ever stomped: the real mix lost 10 of its 23 kick jumps, and a 3/4 bar
+longer than 1200 ms with kicks on the 1 lost every jump. Such isolated kicks
+are now LEGACY (today's jump). The last kick of a run keeps its stomp, so
+every fixture is unchanged by this. The cost is on the generated drop: its
+isolated kicks, like the kicks the on-grid share fallback hands back, jump
+again and land where today's jump lands. Its land-on-kick share is 93% with
+the share fallback alone and 79.6% with both (before M2: 83.1%; M2: 100%,
+because those kicks only stomped).
+
+#### Sync table after the fix pass (`.smoke/m2fix-sync`, Midio)
+
+`node tools/trio-sync-review.mjs --out .smoke/m2fix-sync --before
+V:/Development/touring-trio-base --analysis <anthem, drop, groove, real-mix
+dumps> --truth anthem.form.json,drop.form.json,120`. Every
+`target-reactive` row equals its `before` row.
+
+| song | grounded % before → M2 → fix | jumps/min before → fix | tricks/min fix | downbeat ratio before → M2 → fix | land on kick % fix | BAS M2 → fix |
+|---|---|---|---|---|---|---|
+| four-90 | 0 → 50.0 → 50.0 | 90 → 44.6 | 5.8 | 1.06 → 1.50 → 1.50 | 100 | .981 → .981 |
+| four-120 (crescendo) | 0 → 68.4 → 62.6 | 120 → 22.3 | 2.6 | 1.04 → 1.57 → 6.99 | 100 | .986 → .802 |
+| four-174 | 49.4 → 49.5 → 49.5 | 88 → 43.9 | 5.6 | 1.04 → 1.45 → 1.45 | 100 | .991 → .991 |
+| one-three-120 | 0 → 50.5 → 50.5 | 60 → 29.4 | 4.5 | 2.32 → 12.4 → 12.5 | 100 | .720 → .715 |
+| waltz-150 | 0 → 49.4 → 49.4 | 50 → 24.9 | 4.0 | 15.1 → 36.1 → 36.1 | 100 | .574 → .574 |
+| drift-112 | 0 → 50.1 → 50.7 | 112 → 27.4 | 4.2 | 0.97 → 1.48 → 4.86 | 100 | .991 → .755 |
+| lead-174 (new) | 48.1 → – → 49.6 | 92 → 43.8 | 5.6 | 1.06 → – → 1.57 | 96 → 100 | – → .992 |
+| lead-waltz (new) | 5.1 → – → 49.4 | 51 → 24.9 | 4.0 | 15.1 → – → 33.7 | 88 → 100 | – → .614 |
+| gen anthem (truth) | 0 → 68.9 → 67.2 | 55 → 11.6 | 0.7 | 1.44 → 0.61 → **1.38** | 94 | .635 → .595 |
+| gen drop (truth) | 8.0 → 80.9 → **61.7** | 53 → 20.9 | 4.3 | 1.14 → 0.88 → **1.53** | 80 | .602 → .515 |
+| gen groove (truth) | 0 → 56.8 → 56.8 | 52 → 19.1 | 4.1 | 7.50 → 6.32 → 6.41 | 100 | .731 → .725 |
+| real mix (dc .30) | 0 → – → 24.2 | 5.8 → 5.3 | 0 | (unreliable) | 20 | – → .662 |
+
+What changed, honestly:
+
+- The generated anthem and drop now land on the true 1 and 3 (anthem 21/0/9/0,
+  drop 12/0/5/0 by true beat), so their truth downbeat ratios are back above
+  1.3. On the anthem that costs jumps: its true-1 kicks are analysed softer
+  than its true-4 kicks, so fewer landings clear the threshold (18 → 11.6
+  jumps/min, 0.7 tricks/min). The anthem's second verse (71–88 s, energy .70)
+  still has no grammar launch; it had none at `8711c55` either.
+- The drop's long silences at full energy are mostly gone. Its longest stretch
+  with no launch is now the 75–93 s breakdown (energy .21).
+- Four-on-the-floor at ≥ 100 bpm now reads LAND–STOMP–take off–fly, one jump a
+  bar, with the jump from the 3 over the 4. BAS drops there (above).
+- **Trick rate on the anthem (0.7/min) is below the plan's "about 3–6".** It
+  follows from the anthem's few loud landings on the 1, not from a gate that
+  could be loosened without letting tricks land off phrase starts.
+
+#### Tests added (`test/trioJumpGrammar.test.mjs`, 28 tests)
+
+Each new test fails on a mutant of the code it covers (scratch copies, never
+the worktree): lead-note tricks and landings (fails with the air guard
+removed, or with the heat pools always open); the re-launch unit test (fails
+with the launchSeq keying removed); phrase and heat gating; the halftime
+count; the 230 ms downbeat (fails with the first-candidate rule, or with
+OFF_GRID_MUL = 1); the shifted bar (fails with the rotation off, or with the
+ground rule off); density and the deepest squash on the 1 (fails with the
+ground rule off); the off-grid sweep (fails without the re-centring, or
+without the on-grid share fallback); the bar floor (fails with
+BAR_VEL_FLOOR = 0); height, pre-dip and coil lean (fail with
+`quantizeVel: false`, STOMP_PREDIP = 0 or COIL_LEAN_DEG = 0); isolated kicks
+(fails without the isolated rule). Two existing tests changed: the coil test
+starts its monotonic check at the first sample instead of 1 (calm breathing
+lifts scaleY above 1 at that launch), and "take off on the 2 and 4" became
+"land on the 1 and 3", since a two-beat jump now takes off on the 3.
+
+#### Performance
+
+- GrooveMap construction, 8.6-minute live grid (1,032 kicks), dc .2 so the
+  bass estimate runs: median 2.27 ms, max 2.82 ms (budget < 15 ms).
+- Per step: unchanged (the same two cursors). The trick keying is one integer
+  compare per take-off; `landAtMs` is set on a reused options object.
+- **Cold seek to 500 s, open budget item.** Interleaved, 8 rounds, Node
+  25.9: base 369.7 ms median (min 365.6), M2 `8711c55` 395.9 (385.5), fix pass
+  393.4 (383.8). Base → fix is **+6.4% median, +5.0% min**, over M1's ≤5%
+  budget; M2 → fix is −0.6%. `m2fix-sync` (sequential, Node 24.22.2): base
+  445.5 → 472.4 ms (+6.0%), reactive 457.2 (+2.6%). The reviewer measured the
+  grammar itself at about +2.7% median; the rest is M1's clock and pull. This
+  is recorded for the owner and must not compound in M3 and M4: M3 should win
+  back 1–2% (M1's per-step `writeSnapshot` and pull path) before adding
+  per-step work.
+- Render: no file under `src/render` changed. M2 adds no new draw path,
+  canvas or readback; Canvas op counts per still move with the pose.
+
+#### Production evidence (fix pass)
+
+All runs: `node tools/touring-trio-review.mjs --before
+V:/Development/touring-trio-base --before-touring --audio <wav>`, 720p
+Classic+ Q0, seed 315, Chrome, at `12b33d1`. Every clip has 240 frames
+(groove 16-bar clip: 480), every frame differs before vs target, and every
+clip equals its cold-seek still. ds182 was not recaptured: it is free time,
+so it builds no map and its renders are unchanged by construction (M2
+showed them byte-identical).
+
+Contact sheets in this pass are labelled. Each tile shows the time, the true
+beat from the generator's sidecar (yellow when within 50 ms of a beat), Midio's
+ground/air state and the kick role at that time from a headless replay of the
+same analysis, and a marker over Midio (the cyan crystal). The replay was
+checked against the renders: Midio's x agrees within 11 px with the render's
+`midioBounds` at every anthem and groove target still, the air/ground state agrees with
+the rendered height there, and the AIR tiles were checked by eye. Scratch tools (not
+committed): `poses.mjs`, `sheet.py`.
+
+- **`.smoke/m2fix-anthem`** (generated anthem; stills 24/56/57/100 s, clips
+  `56000:8000:30` chorus and `72000:8000:30` second verse). Canvas ops
+  712/899/906/965 against 712/898/910/967 before.
+  `sheet-target-56000-labelled.png`: he lands at 56.0 s on the **true 1**
+  (kick LAND), stands through a stomp on the true 2 (56.5 s), takes off on the
+  true 3 (57.0 s), flies through the 4 and comes down for the next 1 at 58.0
+  s. At M2 the same chorus landed on the true 2 and 4.
+  `sheet-before-56000-labelled.png`: before, he rides every kick. The second
+  verse clip (72 s) still has no grammar launch (see above).
+- **`.smoke/m2fix-drop`** (generated drop; stills 46/100/104/108 s, clip
+  `100000:8000:30`). `sheet-target-103300-labelled.png`: a take-off on the
+  true 2 at 103.6 s, airborne to 104.0 s, landing on the true 3 at 104.1 s,
+  then grounded through the 4 and the 1. The reviewer's "loud downbeat" at
+  103.58 s is the true 2 once the bar is rotated, so it is a take-off now, not
+  a landing. The drop's analysed kicks are still sparse (14 kicks in 100–108
+  s), so he stands through much of it: this window shows the improvement, not
+  a drop that reads as dense jumping.
+- **`.smoke/m2fix-real`** (the real mix; stills 30/130/160 s, clip
+  `156000:8000:30`). The grammar does not engage here: every kick in the clip
+  window is isolated and runs today's jump (`target-160000.png`: Midio in the
+  air on a legacy jump). The frames differ from before because of M1's
+  ensemble lock, not M2.
+- **`.smoke/m2fix-groove`** (generated 120 bpm groove; stills 40/60 s,
+  clips `60000:8000:30` and the 16-bar `40000:32000:15`). Recaptured because
+  phrase gating moved the tricks (trick take-offs at 2.99/18.99/34.99/50.99/
+  66.99/82.99 s against M2's 12 s spacing); the jump schedule itself is the
+  same as M2's. Canvas ops 992/1015 against 1041/997 before.
+  `sheet-target-60000-labelled.png`: lands on the true 1 at 60.0 s, stands
+  through the 2, takes off on the true 3 at 61.0 s, airborne through the 4.
+  `metronome-16bar-target.mp4` and `metronome-16bar-before.mp4`: the muted
+  16-bar clip with a click on the true beat (accented 1), rebuilt with the
+  M2 scratch script `m2overlay.mjs`. Tapping along is the owner's artistic
+  judgement, not a passed check.
+- **`.smoke/m2fix-sync`** and **`.smoke/m2fix-real-sync`**: the sync tables
+  above (the second also holds the real mix's analysis dump and its own
+  before/target rows). Every `target-reactive` row equals its `before` row
+  in both, compared programmatically over every song, character and field.
+
+Honest viewing: on the generated anthem the change from M2 reads clearly in
+the labelled sheet (landing on the true 1 instead of the 2). On the drop and
+the real mix the visible effect is small; their analyses give the grammar
+few kicks to work with. The ground rule's stomp is a 4–17% squash and reads
+in the clips, not in single stills.
+
+#### Deviations added by the fix pass
+
+13. **Landing on the strongest kick in reach** replaces "the first kick at
+    least D_MIN ahead" (deviation 5's first bullet).
+14. **Bar phase from the bass** below downbeatConfidence .5. Not in the plan,
+    which only tempers the downbeat weight; that tempering cannot recover a
+    bar off by an odd beat.
+15. **The ground rule** (one grounded kick or two felt beats outside hot bars)
+    applies only where one jump spans two felt beats (≥ 100 bpm felt). The
+    plan's 30–65% grounded band wins over a stomp every bar at slower tempos.
+16. **No lead air jumps inside a grammar flight.** Air jumps remain on
+    today's path in non-live stretches.
+17. **Grid re-centring and the on-grid share fallback**: a stretch whose
+    kicks mostly miss the (re-centred) grid is today's kicks.
+18. **Isolated kicks are today's kicks.**
+19. **Trick velocity reads the floored velocity** (≥ .8, the bar-loudness
+    floor), not the raw kick velocity, so a loud bar's soft-analysed 1 can
+    still trick.
+
+#### Checks (fix pass)
+
+All checks ran on `12b33d1` (the code is final there; the doc commit
+changes only this file), Node 24.22.2 unless the row says otherwise.
+
+| check | result |
+|---|---|
+| `node --test test/trioJumpGrammar.test.mjs` | 28/28 pass |
+| trio suites (trioJumpGrammar, trioGridAnchor, touringTrioPerformers, Art, Review, vibeEnsemble, touringGroundPresentation, midioVisibility, simulationLerpState) | 82/82 pass |
+| new tests against mutants of the fixed code | each fails as listed under "Tests added" |
+| the final test file against `8711c55` sources | 9 of the 11 new tests fail there (lead notes, phrase gating, halftime count, 230 ms downbeat, shifted bar, density, off-grid sweep, re-launch, isolated kicks); the bar-floor and height/pre-dip/coil tests pass there, since they pin M2 behaviour the review found untested; the 17 M2 tests pass on both |
+| reactive golden digests (M1, in trioGridAnchor) | unchanged (pass) |
+| `target-reactive` = `before`, every sync row | equal in `m2fix-sync` (13 songs) and `m2fix-real-sync` |
+| `npm test` | 6008 tests: 5988 pass, 0 fail, 20 skipped (`.smoke/m2fix-full-tests-final.log`) |
+| `npm run lint` | clean |
+| `npm run check:modules` | 506 modules parse and link |
+| shot-planner 50 ms flake | did not occur |
+| `npm --prefix ridgeview test`, `npm run stage:site` | not run in this pass (no file they cover changed) |
+| JOYING device | not run |
+| independent review | M2 was reviewed independently; this fix pass is self-reviewed only |
