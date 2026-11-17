@@ -53,6 +53,15 @@ const CHEER_TAIL_MS = 600;
 const ECHO_HOP_RISE_MS = 70;
 const ECHO_HOP_H = 8;
 
+/** Lead (ms after beat.timeMs) to the next "and" of the felt beat: the next
+ * time its phase01 reads 0.5, closed-form from the grid. At least a hop's
+ * rise away, so an echo never starts inside the landing it answers. */
+export function echoLeadToAndMs(beat) {
+  let lead = ((((0.5 - beat.phase01) % 1) + 1) % 1) * beat.periodMs;
+  if (lead < ECHO_HOP_RISE_MS) lead += beat.periodMs;
+  return lead;
+}
+
 /** Two quick sine bumps ~160ms apart -- the cheer double-hop shape, added
  *  on top of whatever else hopY is doing. Pure/testable. */
 export function cheerBumpY(ageMs) {
@@ -173,6 +182,11 @@ export class Broshi {
     this._barEnergyHistory = [];
     this._barsSinceSurge = 0;
     this._lastBarPeriodMs = 500;
+    // Grid-live surges last a whole felt bar, so the next bar's trigger can
+    // arrive while he is still surging: that re-trigger coils him again
+    // (see _triggerSurge). Never set without a live grid.
+    this._beatLive = false;
+    this._surgeRetrigger = false;
 
     this.xRel = D_TRAIL;
     // Overwritten from the ensemble payload every frame; this is only the
@@ -416,6 +430,10 @@ export class Broshi {
   }
 
   _triggerSurge(nowMs) {
+    // With a live grid a surge spans one felt bar, about the bar spacing, so
+    // back-to-back energetic bars would merge into one long SURGE with no
+    // TRAIL->SURGE edge and no pounce. Each triggered bar still coils.
+    if (this._beatLive && this.state === 'SURGE') this._surgeRetrigger = true;
     this.state = 'SURGE';
     this.surgeUntilMs = nowMs + this._lastBarPeriodMs;
     this._barsSinceSurge = 0;
@@ -453,6 +471,7 @@ export class Broshi {
     // Without it, the pre-grid constants (a 500 ms "bar", a 120 ms flam).
     const beat = ensemble && ensemble.beat;
     this._lastBarPeriodMs = beat ? beat.periodMs * beat.numerator : 500;
+    this._beatLive = !!beat;
     // Rare shared transition tumble (see EnsembleDirector.maybeTumble).
     this._tumbleRotX = ensemble ? (ensemble.tumbleRotX || 0) : 0;
     this._tumbleRotY = ensemble ? (ensemble.tumbleRotY || 0) : 0;
@@ -521,7 +540,9 @@ export class Broshi {
     if (ensemble && ensemble.discCue) this._discStartMs = nowMs;
 
     // Echo hop: a half-beat after ANY landing, he hops right along with him.
-    if (justLanded) this._echoHopAnchorMs = nowMs + (beat ? beat.periodMs / 2 : Math.max(120, (this._lastBarPeriodMs || 500) / 8));
+    // With a live grid it lands on the next "and" of the felt beat, wherever
+    // the landing fell (kicks, and so landings, can sit on either half).
+    if (justLanded) this._echoHopAnchorMs = nowMs + (beat ? echoLeadToAndMs(beat) : Math.max(120, (this._lastBarPeriodMs || 500) / 8));
 
     this._wasAirborne = midioAirborne;
 
@@ -558,7 +579,8 @@ export class Broshi {
 
     // Pounce telegraph: the instant a surge starts he coils — a quick
     // crouch-and-release squash before the burst forward reads as intent.
-    if (this.state === 'SURGE' && this._lastState !== 'SURGE') this._pounceStartMs = nowMs;
+    if (this.state === 'SURGE' && (this._lastState !== 'SURGE' || this._surgeRetrigger)) this._pounceStartMs = nowMs;
+    this._surgeRetrigger = false;
     this._lastState = this.state;
 
     // Facing (free roaming): the way he is actually moving when he moves,

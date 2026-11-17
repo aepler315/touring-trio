@@ -23,8 +23,13 @@ const PERFORMANCE = Object.freeze({ displayM: 1 });
 // long before the song ends, as the song shatters.
 const ATLAS_DETONATE_LEAD_MS = 4000;
 // The build-up swell rides the grid: it fades in over this much confidence
-// above the live threshold, so it never pops on when the grid becomes live.
+// above the live threshold. Segment confidence is piecewise-constant (one
+// value per analysis tempo segment, ~20 s), so that gate alone would step at
+// every segment boundary and drop to 0 in one tick when the grid stops being
+// live. The gate the ensemble sees is slew-limited sim state instead (rebuilt
+// from 0 by seek): it never moves more than SWELL_GATE_SLEW_PER_S per second.
 const SWELL_CONFIDENCE_RAMP = 0.15;
+const SWELL_GATE_SLEW_PER_S = 1;
 
 export class TrioPerformance {
   constructor({ timeline = [], durationMs = 0, bpm = 120, barGrid = [], beatMetadata = null,
@@ -89,6 +94,7 @@ export class TrioPerformance {
     this.calm = new CalmDirector();
     this.vibe = new VibeDirector(this.song.timeline);
     this.hype = new HypeDirector();
+    this._swellGate = 0;
     this._sectionCursor = 0; this._dropCursor = 0;
     this.ground = this.sharedGround || new TouringGroundField(this.midio.groundY, { conductor: this.conductor, durationMs: this.song.durationMs, songSeed: this.seed });
     // Midasus's journeys and their persistent atlas are reconstructed from
@@ -177,14 +183,19 @@ export class TrioPerformance {
     this.jump.update(nowMs);
     this.calm.update(nowMs, dt, this.energyCurves);
     this.vibe.update(nowMs, dt, this.energyCurves);
-    // The grid is read once per fixed step. Not live: exactly the reactive
-    // call (no anchor, no build-up), so swell(i) stays 1.
+    // The grid is read once per fixed step. Not live: no anchor, so the
+    // ensemble runs its reactive frequency path; the swell gate slews down to
+    // 0 and from then on the call is exactly the reactive one (swell(i) = 1).
     const grid = this.grid ? this.grid.update(nowMs) : null;
     const gridLive = !!grid && grid.live;
-    if (gridLive) {
-      const swellGate = Math.min(1, (grid.confidence - ANCHOR_MIN_CONFIDENCE) / SWELL_CONFIDENCE_RAMP);
-      this.ensemble.update(nowMs, dt, this.vibe, this.jump.beatPeriodMs, grid, this.hype.buildUp * swellGate);
-    } else this.ensemble.update(nowMs, dt, this.vibe, this.jump.beatPeriodMs);
+    if (grid) {
+      const target = gridLive ? Math.min(1, (grid.confidence - ANCHOR_MIN_CONFIDENCE) / SWELL_CONFIDENCE_RAMP) : 0;
+      const maxStep = SWELL_GATE_SLEW_PER_S * dt;
+      this._swellGate += Math.max(-maxStep, Math.min(maxStep, target - this._swellGate));
+    }
+    if (gridLive) this.ensemble.update(nowMs, dt, this.vibe, this.jump.beatPeriodMs, grid, this.hype.buildUp * this._swellGate);
+    else if (this._swellGate > 0) this.ensemble.update(nowMs, dt, this.vibe, this.jump.beatPeriodMs, null, this.hype.buildUp * this._swellGate);
+    else this.ensemble.update(nowMs, dt, this.vibe, this.jump.beatPeriodMs);
     const energy = this.energyCurves?.globalEnergyNorm?.(nowMs) ?? this.energyCurves?.globalEnergy?.(nowMs) ?? 0;
     const oldEnergy = this.energySlow;
     this.energySlow += (energy - this.energySlow) * (1 - Math.exp(-dt / 3));

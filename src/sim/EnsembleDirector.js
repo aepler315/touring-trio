@@ -59,8 +59,11 @@ const ANCHOR_MIN_CONFIDENCE = 0.05; // below this the anchor is treated as absen
 // own beat grid rather than a tap. A live grid sets the natural frequency
 // outright (no lerp toward the kick EMA, whose 1&3 doubling would leak in),
 // fades each character's private detune by (1 - confidence), and pulls
-// harder. Steady-state pocket error ~ detune*(1-conf)/(14*conf): under 3
-// degrees at conf .7. ANCHOR_OFFSET stays each character's pocket.
+// harder. ANCHOR_OFFSET stays each character's pocket. Measured steady-state
+// pocket error at conf .7 (docs/touring-trio-groove-lock.md, M1): about 1
+// degree for Midio, about 4 for Broshi and Midasus. The estimate
+// detune*(1-conf)/(14*conf) covers only the detune; for the companions the
+// Kuramoto pull toward the group mean adds to it.
 const ANCHOR_PULL_RATE_GROOVE = 14;
 
 // Shared build-up swell: HypeDirector.buildUp (a crescendo read, not just

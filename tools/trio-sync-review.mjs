@@ -2,6 +2,11 @@
 // song's analysis through TrioSyncScore, for this checkout and an older one.
 // node tools/trio-sync-review.mjs --out .smoke/sync [--before CHECKOUT]
 //   [--audio WAV | --analysis DUMP.json | --no-audio] [--browser chrome.exe]
+//   [--truth FORM.json|BPM,...]
+// --truth gives ground truth for generated songs, one entry per --analysis
+// dump (empty entries allowed): tools/gen-song-wav.mjs's .form.json sidecar
+// or a bare bpm, beats from 0 ms, four per bar. It adds the true-beat phase
+// and true downbeats to the table.
 // The real song's analysis comes from the production analyser in a muted
 // headless browser and is written next to the report as derived numbers only
 // (onset times, curves): no audio. Keep it under .smoke/; never commit it.
@@ -17,8 +22,8 @@ const DEFAULT_AUDIO = 'C:/Users/aeple/midio-dual-summits/.smoke/dual-summits-aft
 
 export function parseSyncArgs(argv) {
   if (argv.length === 1 && ['--help', '-h'].includes(argv[0])) return { help: true };
-  const args = { source: root, audio: DEFAULT_AUDIO, analysis: null, noAudio: false, seed: 315, browser: null, before: null, out: null, seekAtMs: 500000, label: null };
-  const keys = new Set(['out', 'source', 'before', 'audio', 'analysis', 'seed', 'browser', 'seekAtMs', 'label']);
+  const args = { source: root, audio: DEFAULT_AUDIO, analysis: null, noAudio: false, seed: 315, browser: null, before: null, out: null, seekAtMs: 500000, label: null, truth: null };
+  const keys = new Set(['out', 'source', 'before', 'audio', 'analysis', 'seed', 'browser', 'seekAtMs', 'label', 'truth']);
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--no-audio') { args.noAudio = true; continue; }
     const key = argv[i].slice(2);
@@ -97,11 +102,21 @@ async function dumpAnalysis(args) {
 
 const fmt = (v, d = 2) => v == null || !Number.isFinite(v) ? '–' : v.toFixed(d);
 
+/** One ground-truth entry: a gen-song-wav sidecar path or a bare bpm. */
+export async function readTruth(entry) {
+  if (!entry) return null;
+  if (/^\d+(\.\d+)?$/.test(entry)) return { bpm: Number(entry) };
+  const form = JSON.parse(await fs.readFile(path.resolve(entry), 'utf8'));
+  if (!(form.bpm > 0)) throw new Error(`${entry}: no bpm`);
+  return { bpm: form.bpm };
+}
+
 export function syncTable(rows) {
-  const header = '| song | run | char | BAS | offset ms | cov70 | R | downbeat | grounded % | tricks/min |\n|---|---|---|---|---|---|---|---|---|---|';
+  const header = '| song | run | char | BAS | offset ms | cov70 | R (clock) | θ−truth ms | truth R | downbeat | db src | grounded % | tricks/min |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|';
   const lines = [];
   for (const row of rows) for (const [name, c] of Object.entries(row.score.characters)) {
-    lines.push(`| ${row.song} | ${row.run} | ${name} | ${fmt(c.bas, 3)} | ${fmt(c.offsetMs, 1)} | ${fmt(c.coverage70, 3)} | ${fmt(c.phaseLockR, 3)} | ${fmt(c.downbeatRatio, 2)} | ${name === 'midio' ? fmt(c.groundedKickPct, 1) : ''} | ${name === 'midio' ? fmt(c.tricksPerMin, 1) : ''} |`);
+    const db = c.downbeatRatio != null ? fmt(c.downbeatRatio, 2) : c.downbeatRatioRaw != null ? `(${fmt(c.downbeatRatioRaw, 2)})` : '–';
+    lines.push(`| ${row.song} | ${row.run} | ${name} | ${fmt(c.bas, 3)} | ${fmt(c.offsetMs, 1)} | ${fmt(c.coverage70, 3)} | ${fmt(c.phaseLockR, 3)} | ${fmt(c.truthOffsetMs, 1)} | ${fmt(c.truthR, 3)} | ${db} | ${c.downbeatSource ?? ''} | ${name === 'midio' ? fmt(c.groundedKickPct, 1) : ''} | ${name === 'midio' ? fmt(c.tricksPerMin, 1) : ''} |`);
   }
   return [header, ...lines].join('\n');
 }
@@ -127,7 +142,7 @@ function timeSeeks(report, name, song, runs, atMs, rounds = 12) {
 export async function main(argv = process.argv.slice(2)) {
   const args = parseSyncArgs(argv);
   if (args.help) {
-    console.log('Usage: node tools/trio-sync-review.mjs --out NEW_DIR [--before CHECKOUT] [--audio WAV | --analysis DUMP.json | --no-audio] [--label NAME] [--browser FILE] [--seed 315] [--seekAtMs 500000]');
+    console.log('Usage: node tools/trio-sync-review.mjs --out NEW_DIR [--before CHECKOUT] [--audio WAV | --analysis DUMP.json | --no-audio] [--label NAME] [--truth FORM.json|BPM,...] [--browser FILE] [--seed 315] [--seekAtMs 500000]');
     return;
   }
   const out = path.resolve(args.out);
@@ -136,16 +151,19 @@ export async function main(argv = process.argv.slice(2)) {
   const songs = Object.entries(syncFixtures()).map(([name, data]) => ({ name, song: trioSongInputs(data) }));
   // --analysis and --label take comma-separated lists (one label per dump).
   const labels = args.label ? String(args.label).split(',') : [];
+  const truths = args.truth ? String(args.truth).split(',') : [];
   if (args.analysis) {
     for (const [i, file] of String(args.analysis).split(',').entries()) {
       const real = JSON.parse(await fs.readFile(path.resolve(file), 'utf8'));
-      songs.push({ name: labels[i] || path.basename(path.dirname(path.resolve(file))), song: songFromDump(real), real: true, wholeSong: real.wholeSong });
+      songs.push({ name: labels[i] || path.basename(path.dirname(path.resolve(file))), song: songFromDump(real), real: true, wholeSong: real.wholeSong,
+        truth: await readTruth(truths[i]) });
     }
   } else if (!args.noAudio) {
     console.log('analysing the real song in a headless browser…');
     const real = await dumpAnalysis(args);
     await fs.writeFile(path.join(out, 'analysis.json'), JSON.stringify(real));
-    songs.push({ name: labels[0] || path.basename(args.audio).replace(/\.wav$/i, '') || 'real', song: songFromDump(real), real: true, wholeSong: real.wholeSong });
+    songs.push({ name: labels[0] || path.basename(args.audio).replace(/\.wav$/i, '') || 'real', song: songFromDump(real), real: true, wholeSong: real.wholeSong,
+      truth: await readTruth(truths[0]) });
   }
   const load = async (source) => (await import(pathToFileURL(path.join(path.resolve(source), 'src/sim/TrioPerformance.js')).href)).TrioPerformance;
   const runs = [];
@@ -155,12 +173,15 @@ export async function main(argv = process.argv.slice(2)) {
   runs.push({ run: 'target-reactive', TrioPerformance: Target, trioOptions: { trioGroove: 'reactive' } });
   const report = { version: 1, controls: { ...args }, songs: [], rows: [], seek: [],
     scope: 'Headless node replay on the fixed 120 Hz lattice. Seek timings are node wall time on this machine, not device FPS.' };
-  for (const { name, song, real: isReal, wholeSong } of songs) {
+  for (const { name, song, real: isReal, wholeSong, truth } of songs) {
     const confidence = confidenceDistribution(songTransport(song), song.durationMs);
-    report.songs.push({ name, durationMs: song.durationMs, real: !!isReal, wholeSong: wholeSong ?? null,
-      kicks: song.timeline.filter(e => e.role === 'RHYTHM' && e.kick).length, confidence });
+    const entry = { name, durationMs: song.durationMs, real: !!isReal, wholeSong: wholeSong ?? null,
+      kicks: song.timeline.filter(e => e.role === 'RHYTHM' && e.kick).length, confidence,
+      downbeatConfidence: song.beatMetadata?.downbeatConfidence ?? null, truth: truth ?? null, truthBarPhase: null };
+    report.songs.push(entry);
     for (const r of runs) {
-      const score = scoreTrioSync({ TrioPerformance: r.TrioPerformance, song, trioOptions: r.trioOptions });
+      const score = scoreTrioSync({ TrioPerformance: r.TrioPerformance, song, trioOptions: r.trioOptions, truth });
+      entry.truthBarPhase ??= score.truthBarPhase;
       report.rows.push({ song: name, run: r.run, score });
       console.log(`${name} ${r.run}: midio R ${fmt(score.characters.midio.phaseLockR, 3)} BAS ${fmt(score.characters.midio.bas, 3)} grounded ${fmt(score.characters.midio.groundedKickPct, 1)}% tricks ${fmt(score.characters.midio.tricksPerMin, 1)}/min`);
     }
@@ -173,7 +194,10 @@ export async function main(argv = process.argv.slice(2)) {
     ...report.songs.map(s => { const c = s.confidence, r = c.segmentConfidence; return `| ${s.name} | ${c.freeTime} | ${c.samples} | ${fmt(c.p05, 3)} | ${fmt(c.p25, 3)} | ${fmt(c.p50, 3)} | ${fmt(c.p75, 3)} | ${fmt(c.p95, 3)} | ${fmt(c.above05, 3)} | ${fmt(c.above20, 3)} | ${fmt(c.above50, 3)} | ${fmt(c.above70, 3)} | ${c.segmentCount} | ${fmt(r.p25, 3)} / ${fmt(r.p50, 3)} / ${fmt(r.p75, 3)} |`; })].join('\n');
   const seekTable = ['| song | run | seek to ms | min ms | median ms | samples ms |', '|---|---|---|---|---|---|',
     ...report.seek.map(s => `| ${s.song} | ${s.run} | ${s.atMs} | ${fmt(s.minMs, 1)} | ${fmt(s.medianMs, 1)} | ${s.samplesMs.map(v => v.toFixed(0)).join(', ')} |`)].join('\n');
-  const md = `# Trio sync review\n\n${report.scope}\n\n## Grid confidence (SongBeatTransport, every 250 ms)\n\n${confTable}\n\n## Sync table\n\n${syncTable(report.rows)}\n\n## Cold seek rebuild\n\n${seekTable}\n`;
+  const barTable = ['| song | downbeatConfidence | truth bpm | true downbeats | on felt beat 0 / 1 / 2 / 3 … | share on the one |', '|---|---|---|---|---|---|',
+    ...report.songs.map(s => `| ${s.name} | ${fmt(s.downbeatConfidence, 2)} | ${s.truth ? s.truth.bpm : '–'} | ${s.truthBarPhase?.downbeats ?? '–'} | ${s.truthBarPhase ? s.truthBarPhase.histogram.join(' / ') : '–'} | ${fmt(s.truthBarPhase?.onOne, 2)} |`)].join('\n');
+  const legend = 'R (clock) is phase lock against the same felt-beat fold the trio locks to: an internal clock lock, not visible sync (BAS, cov70). θ−truth is each character’s phase against the generator’s true beat, its ANCHOR_OFFSET pocket included. A downbeat ratio in parentheses is the analysis bar phase at downbeatConfidence < .5, reported as unreliable.';
+  const md = `# Trio sync review\n\n${report.scope}\n\n## Grid confidence (SongBeatTransport, every 250 ms)\n\n${confTable}\n\n## Bar phase\n\n${barTable}\n\n## Sync table\n\n${legend}\n\n${syncTable(report.rows)}\n\n## Cold seek rebuild\n\n${seekTable}\n`;
   await fs.writeFile(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
   await fs.writeFile(path.join(out, 'sync-table.md'), md);
   console.log(md);

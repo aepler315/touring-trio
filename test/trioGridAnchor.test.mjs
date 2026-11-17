@@ -11,7 +11,8 @@ import { Simulation } from '../src/sim/Simulation.js';
 import { Conductor } from '../src/core/Conductor.js';
 import { ParamBus } from '../src/core/ParamBus.js';
 import { gridSong } from '../src/eval/TrioSyncFixtures.js';
-import { trioSongInputs, trioTrajectory } from '../src/eval/TrioSyncScore.js';
+import { trioSongInputs, trioTrajectory, scoreTrioSync, DOWNBEAT_MIN_CONFIDENCE } from '../src/eval/TrioSyncScore.js';
+import { echoLeadToAndMs } from '../src/sim/Broshi.js';
 import { adoptFullAnalysis } from '../src/audio/OpeningAnalysis.js';
 import { mulberry32 } from '../src/utils/math.js';
 
@@ -196,6 +197,37 @@ test('the build-up swell breathes only on a live grid', () => {
   assert.equal(peak(trioFor(data, { trioGroove: 'reactive' })), 1, 'reactive: swell stays 1, as before');
 });
 
+test('the swell never snaps at a tempo-segment confidence step or when the grid stops being live', () => {
+  // Segment confidence is piecewise-constant. A build crosses a segment
+  // boundary at 60 s where confidence drops to .12 (gate 1 -> .47) or to
+  // .04 (grid no longer live). The raw gate stepped there in one tick
+  // (0.03 and 0.055 of scale); the slewed gate moves at most 1/s.
+  for (const low of [.12, .04]) {
+    const data = gridSong({ bpm: 120, bars: 48, build: true });
+    data.localTempo = [{ tMs: 0, beatPeriodMs: 500, confidence: .9, firstBeatMs: 0, phaseConfidence: .9 },
+      { tMs: 60000, beatPeriodMs: 500, confidence: low, firstBeatMs: 60000, phaseConfidence: .9 }];
+    const trio = trioFor(data);
+    let prev = null, maxStep = 0, buildAt = 0;
+    for (let k = 1; k * STEP <= 63000; k++) {
+      const t = k * STEP;
+      trio.update(t);
+      const sw = [0, 1, 2].map(i => trio.ensemble.swell(i));
+      if (t >= 59000 && prev) for (const i of [0, 1, 2]) maxStep = Math.max(maxStep, Math.abs(sw[i] - prev[i]));
+      if (Math.abs(t - 59990) < STEP) buildAt = trio.hype.buildUp;
+      prev = sw;
+    }
+    assert.ok(buildAt > .05, `the boundary falls inside a build (buildUp ${buildAt})`);
+    assert.ok(maxStep < .01, `conf .9 -> ${low}: largest per-step swell change ${maxStep}`);
+    if (low < ANCHOR_MIN_CONFIDENCE) {
+      // Once the gate has slewed out, the call is exactly the reactive one.
+      assert.equal(trio.grid.live, false);
+      assert.equal(trio._swellGate, 0);
+      assert.equal(trio.ensemble._buildUp, 0);
+      for (const i of [0, 1, 2]) assert.equal(trio.ensemble.swell(i), 1);
+    }
+  }
+});
+
 test('a partial analysis cut at 40% tapers confidence to 0 at analyzedThroughMs with no NaN', () => {
   const data = gridSong({ bpm: 120, bars: 24, confidence: .9 });
   const cut = Math.round(data.durationMs * .4);
@@ -223,25 +255,72 @@ test('a partial analysis cut at 40% tapers confidence to 0 at analyzedThroughMs 
 });
 
 test('Broshi answers a landing on the "and" of the felt beat, and surges for one bar', () => {
-  const data = gridSong({ bpm: 120, bars: 16, confidence: .9 });
-  for (const mode of ['groove', 'reactive']) {
+  const onBeat = gridSong({ bpm: 120, bars: 16, confidence: .9 });
+  // Kicks (and so landings) on the off-beat: the echo must still land on
+  // the "and", not half a beat after the landing (which would be the beat).
+  const offBeat = gridSong({ bpm: 120, bars: 16, confidence: .9 });
+  for (const e of offBeat.timeline) if (e.kick) e.tMs += 250;
+  offBeat.timeline.sort((a, b) => a.tMs - b.tMs);
+  for (const [name, data] of [['on-beat', onBeat], ['off-beat', offBeat]]) for (const mode of ['groove', 'reactive']) {
+    if (name === 'off-beat' && mode === 'reactive') continue;
     const trio = trioFor(data, { trioGroove: mode });
+    const felt = new GridAnchor(trio.songBeat);
     let landings = 0;
     for (let k = 1; k * STEP <= data.durationMs; k++) {
       const t = k * STEP;
       trio.update(t);
       if (!trio.jump.pendingLanding) continue;
       landings++;
-      const lead = trio.broshi._echoHopAnchorMs - t;
+      const anchor = trio.broshi._echoHopAnchorMs;
+      const lead = anchor - t;
       if (mode === 'groove') {
-        assert.ok(Math.abs(lead - trio.grid.beat.periodMs / 2) <= STEP, `echo at landing + period/2 (${lead})`);
-        assert.equal(trio.broshi._lastBarPeriodMs, trio.grid.beat.periodMs * 4);
+        const period = trio.grid.beat.periodMs;
+        assert.ok(Math.abs(lead - echoLeadToAndMs(trio.grid.beat)) < 1e-9);
+        const ph = felt.update(anchor).beat.phase01;
+        assert.ok(Math.abs(ph - .5) * period <= 1e-6, `${name}: echo on the "and" (phase ${ph}, lead ${lead})`);
+        assert.ok(lead >= 70 && lead < period + 70, `${name}: lead ${lead} clears the hop's rise, within one beat`);
+        if (name === 'on-beat') assert.ok(Math.abs(lead - period / 2) <= STEP, `a landing on the beat answers half a beat later (${lead})`);
+        else assert.ok(lead > period * .75, `an off-beat landing answers on the next "and" (${lead})`);
+        assert.equal(trio.broshi._lastBarPeriodMs, period * 4);
       } else {
         assert.ok(Math.abs(lead - 120) < 1e-6, `reactive keeps the 120 ms flam (${lead})`);
         assert.equal(trio.broshi._lastBarPeriodMs, 500);
       }
     }
-    assert.ok(landings > 10, `${mode}: ${landings} landings`);
+    assert.ok(landings > 10, `${name} ${mode}: ${landings} landings`);
+  }
+});
+
+test('echoLeadToAndMs is the closed-form time to the next half-beat, at least a hop rise away', () => {
+  const beat = (phase01) => ({ phase01, periodMs: 500 });
+  assert.equal(echoLeadToAndMs(beat(0)), 250);
+  assert.equal(echoLeadToAndMs(beat(.25)), 125);
+  assert.equal(echoLeadToAndMs(beat(.5)), 500, 'on the "and": the next one');
+  assert.equal(echoLeadToAndMs(beat(.75)), 375);
+  assert.ok(Math.abs(echoLeadToAndMs(beat(.45)) - 525) < 1e-9, '25 ms would start inside the landing: one beat on');
+});
+
+test('every energetic bar gets its own pounce when grid surges run back to back', () => {
+  // A grid surge lasts one felt bar (2000 ms at 120 bpm), the bar spacing,
+  // so a trigger on every bar arrives while he is still surging. Each one
+  // must still coil him, as each did with the reactive 500 ms surge.
+  const data = gridSong({ bpm: 120, bars: 24, confidence: .9 });
+  for (const mode of ['groove', 'reactive']) {
+    const trio = trioFor(data, { trioGroove: mode });
+    const b = trio.broshi;
+    const onBar = b._onBar.bind(b);
+    let bars = 0;
+    b._onBar = (bar) => { onBar(bar); if (bar.ms >= 4000) { bars++; b._triggerSurge(bar.ms); } };
+    let lastPounce = b._pounceStartMs, pounces = 0, surgeSteps = 0;
+    for (let k = 1; k * STEP <= data.durationMs - 1000; k++) {
+      trio.update(k * STEP);
+      assert.equal(trio.broshi, b, 'no reseek replaced him');
+      if (b._pounceStartMs !== lastPounce) { lastPounce = b._pounceStartMs; if (k * STEP >= 4000) pounces++; }
+      if (b.state === 'SURGE') surgeSteps++;
+    }
+    assert.ok(bars >= 15, `${mode}: ${bars} triggered bars`);
+    assert.equal(pounces, bars, `${mode}: one pounce per energetic bar`);
+    if (mode === 'groove') assert.ok(surgeSteps * STEP > bars * 1900, 'grid surges really do run back to back');
   }
 });
 
@@ -250,9 +329,10 @@ test('cold seek deep-equals continuous play for phases, swell and Broshi', () =>
   const rand = mulberry32(99);
   const times = Array.from({ length: 20 }, () => Math.round(rand() * (data.durationMs - 1000)) + 500).sort((a, b) => a - b);
   const state = (trio) => ({ theta: [...trio.ensemble.theta], swell: [0, 1, 2].map(i => trio.ensemble.swell(i)),
-    buildUp: trio.ensemble._buildUp, grid: { ...trio.grid.beat }, conf: trio.grid.confidence,
+    buildUp: trio.ensemble._buildUp, gate: trio._swellGate, grid: { ...trio.grid.beat }, conf: trio.grid.confidence,
     broshi: { x: trio.broshi.renderX, hop: trio.broshi.hopY, sq: trio.broshi.squashY, swell: trio.broshi._swell,
-      bar: trio.broshi._lastBarPeriodMs, echo: trio.broshi._echoHopAnchorMs, surge: trio.broshi.surgeUntilMs, st: trio.broshi.state },
+      bar: trio.broshi._lastBarPeriodMs, echo: trio.broshi._echoHopAnchorMs, surge: trio.broshi.surgeUntilMs, st: trio.broshi.state,
+      pounce: trio.broshi._pounceStartMs, beatLive: trio.broshi._beatLive, retrigger: trio.broshi._surgeRetrigger },
     midio: trio.pose(), midasus: { ...trio.midasus.p } });
   const live = trioFor(data);
   let i = 0;
@@ -300,4 +380,26 @@ test('adopting the whole-song analysis rebuilds the Simulation, so the opening g
   assert.match(start, /sim = new Simulation\(conductor, paramBus, \{/);
   assert.match(start, /analyzedThroughMs: timelineData\.opening \? timelineData\.opening\.analyzedMs : null/);
   assert.match(start, /trioGroove: settings\.get\('trioGroove'\)/);
+});
+
+test('the sync score trusts the analysis bar phase only at a confident downbeat, and ground truth over both', () => {
+  const data = gridSong({ bpm: 120, bars: 16, confidence: .9 });
+  const confident = scoreTrioSync({ TrioPerformance, song: trioSongInputs(data) });
+  assert.equal(confident.downbeatSource, 'analysis');
+  assert.ok(Number.isFinite(confident.characters.midio.downbeatRatio));
+  const weak = scoreTrioSync({ TrioPerformance, song: trioSongInputs({ ...data, downbeatConfidence: DOWNBEAT_MIN_CONFIDENCE - .3 }) });
+  assert.equal(weak.downbeatSource, 'unreliable');
+  assert.equal(weak.characters.midio.downbeatRatio, null, 'a doubtful bar phase scores no downbeat ratio');
+  assert.equal(weak.characters.midio.downbeatRatioRaw, confident.characters.midio.downbeatRatio, 'the raw number is kept for reference');
+  // Ground truth: the fixture's own beats (from 0, four per bar).
+  const truth = scoreTrioSync({ TrioPerformance, song: trioSongInputs(data), truth: { bpm: 120 } });
+  assert.equal(truth.downbeatSource, 'truth');
+  assert.deepStrictEqual(truth.truthBarPhase.histogram.slice(1).filter(Boolean), [], 'every true downbeat is on the felt one');
+  assert.equal(truth.truthBarPhase.onOne, 1);
+  assert.ok(truth.characters.midio.truthR > .95, `Midio locks to the true beat (${truth.characters.midio.truthR})`);
+  assert.ok(Math.abs(truth.characters.midio.truthOffsetMs) < 10, `Midio's pocket is on the true beat (${truth.characters.midio.truthOffsetMs} ms)`);
+  // A bar phase one beat late is visible against truth.
+  const late = { ...data, firstBarMs: 500, barGrid: data.barGrid.map(b => ({ ...b, ms: b.ms + 500 })) };
+  const shifted = scoreTrioSync({ TrioPerformance, song: trioSongInputs(late), truth: { bpm: 120 } });
+  assert.ok(shifted.truthBarPhase.onOne < .2, `a late bar grid puts the true downbeats off the felt one (${shifted.truthBarPhase.histogram})`);
 });

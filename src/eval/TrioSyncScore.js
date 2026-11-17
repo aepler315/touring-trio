@@ -20,8 +20,25 @@
 //                grid; negative is early). Target -40..+20 ms.
 //   coverage70   share of grid beats with a visual beat within 70 ms.
 //   phaseLockR   |mean e^{i(theta - 2*pi*phi_song)}| over gridded steps: 1 is
-//                a fixed phase relation to the song, ~0 is free-running.
+//                a fixed phase relation to the song clock, ~0 is free-running.
+//                It is measured against the same GridAnchor fold the trio
+//                locks to, so it is an internal clock lock: it says nothing
+//                about visible motion (BAS, coverage70 do) and a wrong
+//                tactus parity would still score 1. Ground truth, where a
+//                generated song has it, is truthOffsetMs below.
 //   downbeatRatio  mean accent within 70 ms of downbeats / of other beats.
+//                Downbeats come from ground truth when given, else from the
+//                analysis' bar phase, which is trusted only at
+//                downbeatConfidence >= DOWNBEAT_MIN_CONFIDENCE: below it the
+//                ratio is null (downbeatRatioRaw keeps the number) and
+//                downbeatSource says 'unreliable'. Current analyses put the
+//                bar one or three beats off on generated songs at .19-.22.
+// With `truth` ({ bpm, firstBeatMs = 0, beatsPerBar = 4 }, the generator's
+// own beat grid, e.g. tools/gen-song-wav.mjs's sidecar bpm), per character:
+//   truthOffsetMs  circular mean of theta against the true beat, in ms
+//                (each character's ANCHOR_OFFSET pocket included).
+//   truthR       phase lock against the true beat.
+// and per song truthBarPhase: where the true downbeats fall on the felt bar.
 // Midio only: groundedKickPct (steps on the floor while kicks are sounding)
 // and tricksPerMin.
 import { Conductor } from '../core/Conductor.js';
@@ -34,6 +51,14 @@ const TWO_PI = Math.PI * 2;
 const BAS_SIGMA_MS = 50;
 const COVER_MS = 70;
 const KICK_SECTION_GAP_MS = 1000;
+export const DOWNBEAT_MIN_CONFIDENCE = 0.5;
+
+/** Normalise a ground-truth beat grid: { bpm, firstBeatMs?, beatsPerBar? }. */
+export function truthGrid(truth) {
+  if (!truth || !(truth.bpm > 0)) return null;
+  const periodMs = 60000 / truth.bpm;
+  return { periodMs, firstBeatMs: Number(truth.firstBeatMs) || 0, beatsPerBar: truth.beatsPerBar || 4 };
+}
 
 /** Normalise a flat analysis result (what audioToTimeline returns, or a
  * dump of a live conductor) into the arguments Simulation hands the trio. */
@@ -129,7 +154,7 @@ function nearest(sorted, t, cursor) {
   return best;
 }
 
-function characterScore({ times, y, scaleY, theta, songPhase, gridded, gridBeats, stepMs }) {
+function characterScore({ times, y, scaleY, theta, songPhase, gridded, gridBeats, stepMs, truthPhase = null, truthPeriodMs = 0 }) {
   const { times: beats, accent } = visualBeats(times, y, scaleY, stepMs);
   let bas = 0, covered = 0, offSum = 0, offN = 0;
   const cursor = { i: -1 };
@@ -139,11 +164,12 @@ function characterScore({ times, y, scaleY, theta, songPhase, gridded, gridBeats
     if (Math.abs(d) <= COVER_MS) covered++;
     if (Math.abs(d) < g.periodMs / 2) { offSum += d; offN++; }
   }
-  let c = 0, s = 0, m = 0;
+  let c = 0, s = 0, m = 0, tc = 0, ts = 0;
   for (let k = 0; k < theta.length; k++) {
     if (!gridded[k]) continue;
     const a = theta[k] - TWO_PI * songPhase[k];
     c += Math.cos(a); s += Math.sin(a); m++;
+    if (truthPhase) { const b = theta[k] - TWO_PI * truthPhase[k]; tc += Math.cos(b); ts += Math.sin(b); }
   }
   // Accent at each grid beat: the strongest normalised impact/squash within 70 ms.
   let down = 0, downN = 0, other = 0, otherN = 0;
@@ -161,6 +187,8 @@ function characterScore({ times, y, scaleY, theta, songPhase, gridded, gridBeats
     phaseLockR: m ? Math.hypot(c, s) / m : null,
     downbeatRatio: downN && otherN && other > 0 ? (down / downN) / (other / otherN) : null,
     visualBeatsPerMin: times.length > 1 ? beats.length / ((times.at(-1) - times[0]) / 60000) : 0,
+    truthOffsetMs: truthPhase && m ? Math.atan2(ts, tc) / TWO_PI * truthPeriodMs : null,
+    truthR: truthPhase && m ? Math.hypot(tc, ts) / m : null,
   };
 }
 
@@ -173,13 +201,18 @@ function characterScore({ times, y, scaleY, theta, songPhase, gridded, gridBeats
  * @param {number} [p.fromMs] ignore the first part of the song when scoring
  */
 export function scoreTrioSync({ TrioPerformance, song, trioOptions = {}, fromMs = 2000, toMs = song.durationMs,
-  stepMs = SYNC_STEP_MS } = {}) {
+  stepMs = SYNC_STEP_MS, truth = null } = {}) {
   const transport = songTransport(song);
+  const tg = truthGrid(truth);
+  const truthBarMs = tg ? tg.periodMs * tg.beatsPerBar : 0;
+  const downbeatConfidence = song.beatMetadata?.downbeatConfidence ?? null;
+  const downbeatSource = tg ? 'truth' : downbeatConfidence != null && downbeatConfidence >= DOWNBEAT_MIN_CONFIDENCE ? 'analysis' : 'unreliable';
   const felt = new GridAnchor(transport);
   const trio = new TrioPerformance({ ...song, paramBus: new ParamBus(), songBeat: transport, ...trioOptions });
   const steps = Math.floor(toMs / stepMs);
   const n = steps + 1;
   const times = new Float64Array(n), songPhase = new Float64Array(n);
+  const truthPhase = tg ? new Float64Array(n) : null;
   const gridded = new Uint8Array(n);
   const chars = ['midio', 'broshi', 'midasus'].map(() => ({ y: new Float64Array(n), scaleY: new Float64Array(n), theta: new Float64Array(n) }));
   const airborne = new Uint8Array(n);
@@ -191,10 +224,13 @@ export function scoreTrioSync({ TrioPerformance, song, trioOptions = {}, fromMs 
     const s = felt.update(t).beat;
     const freeTime = transport.freeTime;
     songPhase[k] = s.phase01;
+    if (truthPhase) { const x = (t - tg.firstBeatMs) / tg.periodMs; truthPhase[k] = x - Math.floor(x); }
     gridded[k] = freeTime ? 0 : 1;
     if (!freeTime && prevBeat !== null && s.beatIndex !== prevBeat && t >= fromMs) {
-      gridBeats.push({ tMs: t - s.phase01 * s.periodMs, k: Math.round((t - s.phase01 * s.periodMs) / stepMs),
-        periodMs: s.periodMs, downbeat: ((s.beatIndex % s.numerator) + s.numerator) % s.numerator === 0 });
+      const gMs = t - s.phase01 * s.periodMs;
+      let downbeat = ((s.beatIndex % s.numerator) + s.numerator) % s.numerator === 0;
+      if (tg) downbeat = Math.abs(gMs - (tg.firstBeatMs + Math.round((gMs - tg.firstBeatMs) / truthBarMs) * truthBarMs)) < s.periodMs / 4;
+      gridBeats.push({ tMs: gMs, k: Math.round(gMs / stepMs), periodMs: s.periodMs, downbeat });
     }
     prevBeat = s.beatIndex;
     const m = trio.midio, b = trio.broshi, f = trio.midasus;
@@ -211,14 +247,34 @@ export function scoreTrioSync({ TrioPerformance, song, trioOptions = {}, fromMs 
   trio.dispose?.();
   // Score only from fromMs: the opening seconds are the oscillators' spin-up.
   const k0 = Math.min(n - 1, Math.ceil(fromMs / stepMs));
-  const slice = (a) => a.subarray(k0);
+  const slice = (a) => a?.subarray(k0) ?? null;
   const sliceTimes = slice(times), sliceGridded = slice(gridded), slicePhase = slice(songPhase);
   const beats = gridBeats.map(g => ({ ...g, k: g.k - k0 })).filter(g => g.k >= 0 && g.k < n - k0);
   const out = {};
   ['midio', 'broshi', 'midasus'].forEach((name, i) => {
-    out[name] = characterScore({ times: sliceTimes, y: slice(chars[i].y), scaleY: slice(chars[i].scaleY),
-      theta: slice(chars[i].theta), songPhase: slicePhase, gridded: sliceGridded, gridBeats: beats, stepMs });
+    const c = characterScore({ times: sliceTimes, y: slice(chars[i].y), scaleY: slice(chars[i].scaleY),
+      theta: slice(chars[i].theta), songPhase: slicePhase, gridded: sliceGridded, gridBeats: beats, stepMs,
+      truthPhase: slice(truthPhase), truthPeriodMs: tg?.periodMs ?? 0 });
+    c.downbeatRatioRaw = c.downbeatRatio;
+    if (downbeatSource === 'unreliable') c.downbeatRatio = null;
+    c.downbeatSource = downbeatSource;
+    out[name] = c;
   });
+  // Where the true downbeats fall on the felt bar (felt beatIndex mod
+  // numerator, rounded to the nearest beat): pos 0 means the analysis' bar
+  // phase is right.
+  let truthBarPhase = null;
+  if (tg && !transport.freeTime) {
+    const hist = [];
+    for (let td = tg.firstBeatMs + Math.ceil((fromMs - tg.firstBeatMs) / truthBarMs) * truthBarMs; td <= toMs; td += truthBarMs) {
+      const b = felt.update(td).beat;
+      const idx = b.beatIndex + (b.phase01 >= .5 ? 1 : 0);
+      const pos = ((idx % b.numerator) + b.numerator) % b.numerator;
+      hist[pos] = (hist[pos] || 0) + 1;
+    }
+    const total = hist.reduce((a, v) => a + (v || 0), 0);
+    truthBarPhase = { histogram: Array.from(hist, v => v || 0), onOne: total ? (hist[0] || 0) / total : null, downbeats: total };
+  }
   // Grounded share while kicks are sounding (a kick within 1 s either side).
   const kicks = song.timeline.filter(e => e.role === 'RHYTHM' && e.kick && e.vel >= .2).map(e => e.tMs);
   let kc = 0, inKick = 0, grounded = 0;
@@ -232,7 +288,8 @@ export function scoreTrioSync({ TrioPerformance, song, trioOptions = {}, fromMs 
   const minutes = Math.max(1e-9, (toMs - fromMs) / 60000);
   out.midio.groundedKickPct = inKick ? 100 * grounded / inKick : null;
   out.midio.tricksPerMin = tricks / minutes;
-  return { durationMs: toMs, fromMs, steps, gridBeats: beats.length, kickSectionSteps: inKick, characters: out };
+  return { durationMs: toMs, fromMs, steps, gridBeats: beats.length, kickSectionSteps: inKick, characters: out,
+    downbeatConfidence, downbeatSource, truth: tg, truthBarPhase };
 }
 
 /** Every step's ensemble phases, swells, poses and companion state, as one
