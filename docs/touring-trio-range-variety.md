@@ -21,7 +21,9 @@ Normal song preparation now chooses among six pinned, already-baked real ranges:
 
 Selection uses the retained song identity, independently of a later performer
 seed override. Each song also gets a finite 32–40% view window, varied starting
-framing and traversal direction. Heard-time progress traverses that finite
+framing. Every route pans forward (see
+[the ridge-snow notes](touring-trio-ridge-snow.md)), so the far range drifts
+with the walk. Heard-time progress traverses that finite
 source without wrapping, fitting every local peak to the screen, or changing
 the measured skyline. Different songs can still choose the same real range;
 this is variety, not a promise of unique geography for every track.
@@ -92,8 +94,8 @@ buffers. Painter readbacks and extra reflection buffers are zero.
 
 Whole-app real-audio production exports use the private Dual Summits track/hash
 from [the sky review](touring-trio-starry-night.md), identity seed `3764424885`.
-It selects Tetons with a reverse route: the view's source start falls from
-25.09 km at 8s to 1.72 km at 500s. Five 1280x720 Q0 frames and two 1920x1080 Q6
+It selects Tetons. (That revision used a reverse route; routes are now
+always forward.) Five 1280x720 Q0 frames and two 1920x1080 Q6
 frames pass repeated cold-seek pixel/state checks. A second, original 32-second
 synthetic note/kick fixture selects Sierra Nevada (identity `1155166484`) and
 passes production upload/export and cold replay at 4/12/24s. The final harness

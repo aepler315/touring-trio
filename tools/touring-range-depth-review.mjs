@@ -64,7 +64,7 @@ async function run(args) {
       for (let seed = 0; seed < 10000; seed++) {
         const choice = choices.get(selectTouringRange(seed).id), direction = touringRangeRoute(seed).direction;
         choice[direction] ??= seed;
-        if ([...choices.values()].every(c => c.forward != null && c.reverse != null)) break;
+        if ([...choices.values()].every(c => c.forward != null)) break;
       }
       const { viewport, stage, output: size, native: grid, durationMs } = controls;
       const native = document.createElement('canvas'), output = document.createElement('canvas');
@@ -139,7 +139,7 @@ async function run(args) {
         const frozenRange = { ...range, route: { ...range.route, fromFrac: .5, toFrac: .5 } };
         const growth = controls.fractions.map(fraction => summarizeGeometry(rangeGeometry(frozenRange, fraction * durationMs, durationMs, viewport)));
         const frames = controls.fractions.map(fraction => paint(range, fraction * durationMs, seeds.forward));
-        const motionForward = motion(range), reverse = await loadTouringRangeForSeed(seeds.reverse), motionReverse = motion(reverse);
+        const motionForward = motion(range);
         const motionFrames = [0, 20, 40, 60, 80, 100, 120].map(i => paint(range, motionForward.trace[i].timeMs, seeds.forward));
         // Discard retained profiles, load after another choice and reconstruct.
         const reloaded = await loadTouringRangeForSeed(seeds.forward);
@@ -149,7 +149,7 @@ async function run(args) {
         ranges.push({ id: entry.id, name: entry.name, seeds, sourceChecksum: range.sourceChecksum,
           expectedChecksum: entry.sourceChecksum, moduleBytes: entry.moduleBytes, stations: range.units.length,
           geometryHash: JSON.stringify(rangeGeometry(range, durationMs * .5, durationMs, viewport).pts),
-          growth, frames, motion: [motionForward, motionReverse], motionFrames, repeatPNG: repeat.png, costs });
+          growth, frames, motion: [motionForward], motionFrames, repeatPNG: repeat.png, costs });
       }
       return { ranges, userAgent: navigator.userAgent,
         probeCanvasBytes: (grid.width * grid.height + size.width * size.height) * 4 };

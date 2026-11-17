@@ -32,7 +32,8 @@ export function touringRangeRoute(seed = 0) {
   const rand = mulberry32(hashSeed(`touring-range-route:v1:${seed >>> 0}`));
   const spanFrac = .32 + .08 * rand();
   const lo = .15 * rand(), hi = .85 + .15 * rand();
-  const reverse = rand() < .5;
-  return Object.freeze({ spanFrac, fromFrac: reverse ? hi : lo, toFrac: reverse ? lo : hi,
-    direction: reverse ? 'reverse' : 'forward' });
+  // Always forward: the trio walks right and the near ground scrolls left, so
+  // the far range must drift left too. A reverse pan moved the mountains
+  // against the walk. Songs vary by range, window and start framing instead.
+  return Object.freeze({ spanFrac, fromFrac: lo, toFrac: hi, direction: 'forward' });
 }
