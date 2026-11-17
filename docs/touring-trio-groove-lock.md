@@ -31,8 +31,12 @@ Branch `feat/groove-lock`, from `ac3c174`. The baseline ("before") is
   - Simulation passes its own transport, so there is one clock for the show.
     It passes `analyzedThroughMs` only for an opening (partial) analysis.
   - In `groove` mode with a live grid, the ensemble gets the anchor and
-    `hype.buildUp` (× a 0.15 confidence ramp).
-  - Otherwise the call is exactly the reactive one. `common` gains `swell` and
+    `hype.buildUp` × a swell gate. The gate's target is a 0.15 confidence ramp
+    above .05 (0 when the grid is not live). The gate itself is slew-limited
+    sim state, at most 1 per second, rebuilt from 0 by seek (fix pass).
+  - When the grid is not live the ensemble gets no anchor. While the gate is
+    still slewing down it gets `buildUp × gate`; once the gate reaches exactly
+    0, the call is exactly the reactive one. `common` gains `swell` and
     `beat`; `beat` is null when the grid is not live.
 - **`EnsembleDirector`**, groove mode with a live anchor:
   - the natural period is the grid period outright, with no lerp toward the kick EMA
@@ -41,8 +45,13 @@ Branch `feat/groove-lock`, from `ac3c174`. The baseline ("before") is
   - `ANCHOR_OFFSET` stays each character's pocket
   - `naturalPeriodMs` is exposed read-only for tests
 - **`Broshi`**:
-  - With a live grid, a surge lasts one felt bar (`periodMs·numerator`), and the
-    echo hop answers at landing + period/2, on the "and".
+  - With a live grid, a surge lasts one felt bar (`periodMs·numerator`). A
+    surge re-triggered while he is still surging (back-to-back energetic
+    bars) coils him again, so every triggered bar keeps its pounce (fix pass).
+  - With a live grid the echo hop lands on the next "and" of the felt beat:
+    the next time `beat.phase01` reads .5, computed in closed form from the
+    grid (`echoLeadToAndMs`), and at least the 70 ms hop rise after the
+    landing (fix pass; first built as landing + period/2).
   - Without a grid he keeps the old constants: a 500 ms "bar" and a 120 ms flam.
 - **Setting `trioGroove`**: `groove` | `reactive`, default `groove`. It sits in
   the Touring Trio group, developer tier, experimental, saved, reload lifecycle,
@@ -144,12 +153,24 @@ Decisions from these numbers:
 | gen groove | .010 → **1.000** | .002 → 1.000 | .009 → 1.000 | .383 → .427 | 0 | 0.0 |
 
 - The **reactive rows equal the before rows in every column on every song.**
-- **Phase lock is the M1 result.** Before, the ensemble free-ran against the
-  song (R ≈ 0). Now every character holds a fixed pocket on every song with a
-  live grid.
-- **Midio's BAS, grounded % and tricks do not move.** His jumps are kick-driven,
-  and M2 changes them. On the generated songs his BAS rises a little (.406→.487,
-  .290→.353, .383→.427). The cause was not isolated.
+- **R is an internal clock lock.** It is measured against the same
+  GridAnchor fold the trio locks to, so R ≈ 1 holds by construction once
+  the pull works. It says nothing about visible motion, and a wrong tactus
+  parity would still score 1. Visible sync is BAS and cov70. Before, the
+  ensemble free-ran against the song (R ≈ 0). Now it holds a fixed pocket on
+  every song with a live grid. The fix pass checked that clock against
+  ground truth (see "M1 fix pass").
+- **Midio's grounded %, tricks and kick-section motion do not move.** His jumps
+  are kick-driven, and M2 changes them. His BAS does rise on the generated
+  songs (.406→.487, .290→.353, .383→.427). The cause is the grounded strut
+  and stomp (`MidioPerformer.js`, grounded branch), which ride
+  `ensemble.phase(0)`, now locked to the beat. On the anthem, groove and
+  reactive differ in Midio's y/scaleY on 48–49% of verse steps (65% of which
+  are grounded) and 64% of bridge steps (100% grounded), but on only 0–3% of
+  chorus steps (0–4% grounded). This is the one visible M1 change on Midio,
+  and it is a positive one: in kickless and grounded stretches he now struts
+  on the beat. (The first version of this record said "the cause was not
+  isolated". An independent review found it.)
 - **The baseline differs from the plan's probe expectation**, which was R about
   .5, 0% grounded and about 80 tricks/min:
   - Measured R is .00–.05.
@@ -309,3 +330,130 @@ seed 315.
    test of `adoptFullAnalysis`, not a browser run.
 7. **Production evidence on ds182 shows no change.** The visible M1 changes
    were captured on a generated song instead (`m1-gridlock-anthem`).
+8. **The echo hop snaps to the grid's "and"** instead of the plan's literal
+   landing + period/2 (fix pass). Landings follow detected kicks, which can
+   sit on the off-beat. On gen-drop, the literal formula put 52 of 124 echoes
+   on the beat.
+9. **The swell gate is slewed sim state** (fix pass), not a pure function of
+   confidence, so segment confidence steps cannot snap it.
+10. **A surge re-trigger coils Broshi** (fix pass). This is not in the plan, but
+    without it a one-bar surge halved his pounces.
+
+### M1 fix pass (independent review of `ac3c174..c3fa186`)
+
+Each finding was verified before it was fixed. Measurements are from a
+scratch 120 Hz replay (not committed) of the generated-song
+analysis dumps, plus a fixture whose localTempo confidence steps at 60 s.
+
+| finding | verdict | disposition |
+|---|---|---|
+| Swell snaps at a confidence-segment boundary, or to 1 when the grid goes non-live (medium) | confirmed: boundary to .04 jumped 0.0553 in one step, to .12 jumped 0.0298 | **fixed**: slewed gate (≤ 1/s), decays to exactly 0 and then the call is exactly reactive. Test: per-step swell change < .01 across both boundaries. It fails on the old TrioPerformance. |
+| Pocket-error comment says < 3° at conf .7 (low, reported twice) | confirmed | **fixed**: the comment states the measured ~1° Midio / ~4° companions and why |
+| One-bar surge merges back-to-back bars, halving Broshi's pounces (medium) | confirmed: anthem 12 pounces groove vs 24 reactive, drop 19 vs 37 | **fixed**: re-trigger while surging coils again. Now 24 vs 24 and 37 vs 37. Test: one pounce per triggered bar, groove and reactive. It fails on the old Broshi. |
+| Echo hop lands on the beat when Midio lands off-beat (medium) | confirmed: drop 52/124 echoes in octant 0, anthem 132/153 on the "and" | **fixed**: next grid "and", closed form. Now 146/146, 113/113, 74/74 in octant 4. Test with off-beat kicks. It fails on the old Broshi. |
+| Downbeat ratio trusts a wrong bar phase (medium) | confirmed against generator truth: true downbeats on felt beat 1 (anthem, 83/83), 3 (drop, 74/74), 0 (groove, 44/44), at downbeatConfidence .22/.19/.32 | **fixed in the instrument**: `downbeatRatio` is null below downbeatConfidence .5 (raw kept), ground truth via `--truth` overrides. No M1 consumer reads `beatIndex % numerator`; Broshi uses only `numerator`. **Warning for M2/M4**: see "Bar phase" below. |
+| R is true by construction (low) | confirmed | **fixed**: ground-truth columns (θ−truth, truth R), and the doc now describes R as an internal clock lock |
+| Visual verdict misses the grounded strut (low) | confirmed (anthem verse 48–49%, bridge 64% of steps differ) | **fixed** in this record (sync table notes); `m1fix-anthem` adds verse and bridge clips |
+| No real recorded song with a live grid (low) | confirmed: ds182 is free time | **deferred, open precondition for M2**: no non-free-time real recording is on disk in this worktree's evidence set. Before M2 keys behaviour on the grid, analyse one steady-groove real song and record its confidence distribution, a tap-phase truth and a clip. |
+| ω0 steps when confidence crosses .05 (low, optional) | confirmed in code; no measured song crosses .05 while live (fixture p05 ≥ .28; ds182 never live) | **deferred to M2/M3** as the finding suggests: ramp the lock over a small band above .05, or add hysteresis, with a sweep test. The swell is no longer affected (slewed gate). |
+
+#### Ground truth on the generated songs (`.smoke/m1fix-sync`)
+
+`tools/trio-sync-review.mjs --truth anthem.form.json,drop.form.json,120`.
+Truth is the generator's beat, starting at 0 ms with 4 beats per bar. θ−truth
+includes each character's ANCHOR_OFFSET pocket: +.55 rad is about +44 ms for
+Broshi, and −.42 rad is about −33 ms for Midasus.
+
+| song | Midio θ−truth (truth R) | Broshi | Midasus | before Midio truth R |
+|---|---|---|---|---|
+| gen anthem | +10.0 ms (.998) | +46.1 ms (.992) | −19.6 ms (.996) | .026 |
+| gen drop | +9.8 ms (.978) | +38.1 ms (.978) | −16.1 ms (.976) | .031 |
+| gen groove | +13.1 ms (1.000) | +53.7 ms (1.000) | −18.6 ms (.999) | .010 |
+
+The clock is musically right. The tactus parity is correct on all three
+songs, and Midio sits about 10 ms behind the true beat.
+
+#### Bar phase is not trustworthy on current analyses
+
+| song | downbeatConfidence | true downbeats on felt beat 0 / 1 / 2 / 3 |
+|---|---|---|
+| gen anthem | .22 | 0 / 83 / 0 / 0 |
+| gen drop | .19 | 0 / 0 / 0 / 74 |
+| gen groove | .32 | 44 / 0 / 0 / 0 |
+
+The beat phase is right, but the bar phase is wrong by one or three beats on
+two of the three songs, and downbeatConfidence is low on all of them. M2's
+metric weights already temper the downbeat by downbeatConfidence. M2 and M4
+must not key a visible accent on `beatIndex % numerator` without that gate.
+Better, they should score against ground truth on generated songs.
+
+#### Sync table after the fix pass
+
+`.smoke/m1fix-sync/sync-table.md`. Every reactive row still equals its before
+row. The groove rows for Midio and Midasus match the M1 rows above: BAS,
+offset, cov70 and R are unchanged. Broshi's BAS moves a little, because his
+echo and pounce timing changed:
+
+| song | Broshi BAS before / M1 fix | Broshi downbeat ratio before / M1 fix |
+|---|---|---|
+| four-120 | .154 / .163 | 1.16 / 1.48 |
+| one-three-120 | .152 / .159 | 1.60 / 1.46 |
+| waltz-150 | .150 / .154 | 1.82 / 1.52 |
+| drift-112 | .157 / .160 | 1.22 / 1.52 |
+| gen anthem | .156 / .148 | (truth) 1.10 / 1.08 |
+| gen drop | .195 / .189 | (truth) .96 / .90 |
+| gen groove | .134 / .112 | (truth) 2.61 / 2.54 |
+
+Broshi's BAS stays near .15, because his hops follow the melody. M3 is where
+his body moves onto the beat.
+
+Cold seek to 500 s on the live-grid fixture, 12 interleaved rounds with
+round 0 dropped: before 422.3 ms median (min 417.6), groove 442.1 ms (min
+430.2), reactive 426.1 ms (min 419.8). Groove is **+4.7% median and +3.0%
+min**, against M1's +3.3%, and within the ≤5% budget. The slewed gate adds
+one clamp per step. The median moved more than the min, so most of the
+difference is run-to-run noise on this PC.
+
+#### Production evidence (fix pass): `.smoke/m1fix-anthem`
+
+`node tools/touring-trio-review.mjs --out .smoke/m1fix-anthem --before
+V:/Development/touring-trio-base --before-touring --audio <scratch>/anthem.wav
+--times 24000,46000,56000,100000,118000 --clip 24000:8000:30 --clip
+44000:8000:30 --clip 116000:8000:30`, 720p Classic+ Q0, seed 315.
+
+- **Stills.** Canvas ops are unchanged before vs target: 712, 894, 898, 967
+  and 1014, with 0 scene GL draws. The 56 s and 100 s target stills are
+  byte-identical to `m1-gridlock-anthem`'s target stills. At those instants
+  the fix pass changes nothing on screen: the swell gate is at 1, and no echo
+  or re-triggered pounce is in progress.
+- **Clips.** All 720 frames per run differ before vs target, and every clip
+  equals its cold-seek still. Pixels differing by more than 24/255 per frame
+  have a p50 of 7.0k in the verse (24 s), 12.0k in the build into the chorus
+  (44 s) and 7.0k in the bridge (116 s), out of 922k.
+- **Honest viewing.**
+  - `zoom-44000-f96-126-before-over-target.png` (46.4–48.4 s, into the chorus
+    drop) shows the clearest change. Midio and Broshi are visibly larger in
+    the target at f102, f108 and f120: the build-up swell breathing into the
+    drop. That swell is M1's, unchanged by this pass, because the gate sits
+    at 1 here.
+  - `zoom-116000-f0-21-before-over-target.png` (bridge, Midio grounded) and
+    `zoom-24000-f0-30-before-over-target.png` (verse) differ only by a few
+    pixels of pose and scale per frame: the grounded strut and stomp on the
+    locked phase, and Broshi's hop timing. At a still frame neither reads as
+    a new behaviour; it is a timing change, best judged in the GIFs
+    (`clip/*.gif`).
+  - The pounce and echo fixes are timing-only (a 180 ms crouch on each
+    energetic bar, an 8 px echo hop on the "and"). The sync table and the
+    replay counts above verify them; the stills do not.
+
+#### Checks (fix pass)
+
+| check | result |
+|---|---|
+| `node --test test/trioGridAnchor.test.mjs` + trio suites | 50/50 pass |
+| new tests against the old sim files | the swell test fails on the old TrioPerformance, and the echo and pounce tests fail on the old Broshi |
+| reactive golden digests | unchanged (pass) |
+| `npm test` (Node 24.22.2) | 5980 tests: 5960 pass, 0 fail, 20 skipped |
+| `npm run lint` | clean |
+| `npm run check:modules` | 505 modules parse and link |
+| shot-planner 50 ms flake | did not occur |
