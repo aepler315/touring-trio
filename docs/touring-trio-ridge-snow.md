@@ -34,6 +34,21 @@ and [the full-resolution ridge](touring-trio-full-resolution-ridge.md) where the
 - The deferred output ridge layer repaints the far snowpack inside its cut window.
   Without it, a rock-colored rim showed above the ridge crest.
 
+## Snowfall
+
+`src/render/TouringSnowfall.js` paints falling snow at output resolution inside the
+foreground fit. Each flake is a pure function of heard time, song seed and travel,
+so a cold seek or an export reproduces the same pixels. Nothing integrates over dt,
+unlike `WeatherDirector`.
+
+- The far layer has 560 small, slow flakes. It draws after the lake reflection and
+  before the stage and cast, so the mirror never shows flakes.
+- The near layer has 120 larger, faster flakes and stronger travel parallax. It
+  draws after the cast, still under the cast transform with its offset undone.
+- Each layer is one batched rect fill: no bitmap, canvas or readback. Quality 4
+  and up halves the flakes, and the particle budget scales them. At night the color
+  shifts toward blue-grey.
+
 ## Evidence
 
 Production fixed-clock captures, using the same audio and seed as earlier reviews:
