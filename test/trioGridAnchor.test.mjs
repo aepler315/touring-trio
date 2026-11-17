@@ -124,6 +124,35 @@ test('with kicks on 1 and 3 the ensemble runs at the grid period, not the kick s
   assert.ok(Math.abs(reactive - TWO_PI / 1) < Math.abs(reactive - gridOmega), `reactive follows the 1000 ms kick spacing (${reactive})`);
 });
 
+test('a live grid sets the natural period outright, so the 1&3 kick EMA cannot drag the pocket', () => {
+  // The average rate above is held by the phase pull even with a lerped
+  // natural period; what the lerp costs is a standing pocket error. At conf
+  // .7 the old lerp leaves 30% of the 1000 ms kick spacing in omega0, which
+  // sits Midio ~23 degrees off the beat; the grid period alone keeps him
+  // within ~1 degree (the companions also feel the Kuramoto pull toward
+  // the group's mean, a few degrees).
+  const OFFSET = [0, .55, -.42];
+  const data = gridSong({ bpm: 120, kicks: 'oneThree', bars: 16, confidence: .7 });
+  const trio = trioFor(data);
+  const err = [0, 0, 0];
+  let n = 0;
+  for (let k = 1; k * STEP <= 30000; k++) {
+    const t = k * STEP;
+    trio.update(t);
+    assert.equal(trio.ensemble.naturalPeriodMs, trio.grid.periodMs, `omega0 is the grid's own period @ ${t}`);
+    if (t < 8000) continue;
+    const base = trio.grid.phaseRad(t);
+    for (let i = 0; i < 3; i++) {
+      const e = trio.ensemble.theta[i] - base - OFFSET[i];
+      err[i] += ((e + Math.PI) % TWO_PI + TWO_PI) % TWO_PI - Math.PI;
+    }
+    n++;
+  }
+  const deg = err.map(e => Math.abs(e / n) * 180 / Math.PI);
+  assert.ok(deg[0] < 3, `Midio's pocket error ${deg[0]} deg`);
+  for (const i of [1, 2]) assert.ok(deg[i] < 6, `character ${i} pocket error ${deg[i]} deg`);
+});
+
 test('trioGroove=reactive reproduces the pre-series trio bit for bit', () => {
   // Digests of trioTrajectory over the pre-M1 TrioPerformance (origin/main
   // 0b95b77), recorded from that checkout. Every step's phases, swells,

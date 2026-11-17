@@ -217,6 +217,8 @@ export class EnsembleDirector {
       : anchorLive ? lerp(beatPeriodMs || 500, anchor.periodMs, anchorConf) : (beatPeriodMs || 500);
     const detuneGain = lock ? 1 - anchorConf : 1;
     const omega0 = TWO_PI / Math.max(0.25, effectivePeriodMs / 1000);
+    // Read-only: the natural period this step ran at (tests, sync review).
+    this.naturalPeriodMs = effectivePeriodMs;
 
     const wAlpha = 1 - Math.exp(-dtSec / PRESENCE_TAU);
     for (let i = 0; i < 3; i++) this.weights[i] += wAlpha * (this._targetWeights[i] - this.weights[i]);
