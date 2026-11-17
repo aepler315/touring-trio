@@ -41,10 +41,6 @@ import { CueKind } from '../core/ConductorTrack.js';
 import { compileLandscapeSources } from '../world/alpine/RangeNarrative.js';
 
 const WORLD_SPEED_PX_S = 220;
-// Geographic comparison keeps its bundled denied-asset fallback. Loading it
-// only on an opted-out page keeps elevation bytes out of the touring scene.
-const bundledTerrainProfiles = touringSceneEnabled() ? () => null
-  : (await import('../world/terrain/loadTerrain.js')).alpineTerrainProfiles;
 
 export class Simulation {
   constructor(conductor, paramBus, {
@@ -161,7 +157,7 @@ export class Simulation {
       touringBackdrop,
 
       terrainProfiles: !this.touringTrio && getWorld(this.worldId)?.realBiomes
-        ? (terrainProfiles || bundledTerrainProfiles()) : null,
+        ? (terrainProfiles || null) : null,
 
       songTerrain: !this.touringTrio && getWorld(this.worldId)?.realBiomes ? songTerrain : null,
       analyzedThroughMs: partialAnalysis ? analyzedThroughMs : null,

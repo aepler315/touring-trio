@@ -35,7 +35,7 @@ test('every definition is well formed', () => {
     if (def.persist === 'saved') assert.ok(def.storage?.read && def.storage?.write, `${def.id} storage adapter`);
     if (def.ui !== false) assert.ok(sections.has(def.section), `${def.id} section`);
     assert.notEqual(normalizeValue(def, def.default), undefined, `${def.id} default must validate`);
-    for (const req of def.requires) assert.ok(ids.has(req.id) || SETTINGS.some(d => d.id === req.id), `${def.id} requires ${req.id}`);
+    for (const req of def.requires) if (!req.never) assert.ok(ids.has(req.id) || SETTINGS.some(d => d.id === req.id), `${def.id} requires ${req.id}`);
     assert.ok(!RETIRED_PARAMS[def.url], `${def.url} is both live and retired`);
   }
 });

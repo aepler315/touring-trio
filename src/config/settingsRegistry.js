@@ -269,8 +269,10 @@ export const MP4_EXPORT_RESOLUTIONS = Object.freeze([
 
 const TERRAIN_DEBUG_OPTIONS = ['masks', 'slope', 'albedo', 'fill', 'key', 'roughness', 'specular', 'sun'];
 const V2_ONLY = { id: 'rangeRenderer', is: 'v2', reason: 'Needs the 3D landscape renderer (Diagnostics → Engineering controls → Landscape renderer).' };
-const GEOGRAPHIC_ONLY = { id: 'touringScene', is: false,
-  reason: 'The Touring Trio stage has a fixed water-level camera. Disable Touring Trio stage and reload to use geographic terrain and camera controls.' };
+// The trio stage is always on and owns a fixed water-level camera, so the
+// geographic terrain and camera controls never apply.
+const GEOGRAPHIC_ONLY = { never: true,
+  reason: 'The Touring Trio stage has a fixed water-level camera; geographic terrain and camera controls do not apply.' };
 
 /**
  * Field reference (docs/settings.md has the full contract):
@@ -291,12 +293,6 @@ const GEOGRAPHIC_ONLY = { id: 'touringScene', is: false,
  *   parseUrl    historical URL rules, stated for people in `urlNote`
  */
 export const SETTINGS = Object.freeze([
-  {
-    id: 'touringScene', url: 'touringScene', section: 'landscape', group: 'Touring Trio', tier: 'developer', maturity: 'diagnostic',
-    label: 'Touring Trio stage', type: 'boolean', default: true,
-    description: 'The trio side scroller uses output-resolution wireframe bodies and foreground over pixel scenery. Engineering comparison only: switch off and reload to inspect the inherited landscape renderer.',
-    persist: 'saved', storage: unified('touringScene'), lifecycle: 'reload',
-  },
   // ---- Appearance
   {
     id: 'pixelGrid', url: 'pixelGrid', section: 'appearance', group: 'Resolution', tier: 'basic', maturity: 'stable',
@@ -750,6 +746,7 @@ export const RETIRED_PARAMS = Object.freeze({
   style: 'The Classic/Rendered style switch was retired; one look remains.',
   rangePipeline: 'The single-stage pipeline was removed with the Pixel and Palette looks; Cinematic always uses the hybrid composite.',
   experience: 'Every song plays in Landscape.',
+  touringScene: 'The Touring Trio stage is always on; the geographic comparison was removed.',
   rangeExperience: 'Every song plays in Landscape.',
   pixelScale: 'Pixel scaling is Uniform; the option was removed.',
   seed: 'Seeds are not read from the URL; tools pin them through the page.',
@@ -848,6 +845,7 @@ export function urlSettingValue(id, search) {
 /** Why a definition is disabled under `values`, or null. */
 export function disabledReason(def, values) {
   for (const req of def.requires || []) {
+    if (req.never) return req.reason;
     const v = values[req.id];
     if ('is' in req && v !== req.is) return req.reason;
     if ('not' in req && v === req.not) return req.reason;
