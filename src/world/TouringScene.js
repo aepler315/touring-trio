@@ -1,9 +1,9 @@
 // The trio owns the physical stage; pixel ranges are a backdrop. Its water-level eye
 // stays still; only horizontal song travel moves the depth layers.
-import { appSettings } from '../config/appSettings.js';
 import { loadTouringRange, loadTouringRangeForSeed } from './TouringRangeBackdrop.js';
 
-export function touringSceneEnabled() { return appSettings().initial.touringScene !== false; }
+// Always on: no setting, URL flag or saved preference can remove the trio.
+export function touringSceneEnabled() { return true; }
 
 export function touringCameraAt(heardMs, { width = 1280, height = 720, speed = 220 } = {}) {
   const time = Number.isFinite(heardMs) ? Math.max(0, heardMs) : 0;

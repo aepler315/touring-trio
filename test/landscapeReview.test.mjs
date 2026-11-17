@@ -35,7 +35,7 @@ test('review forwards an explicit performance selection to both capture entry UR
     assert.equal(settings.debug.performance, performance);
     for (const bulkExport of [true, false]) {
       const url = new URL(evaluationEntryUrl('http://localhost:8080/', settings, { bulkExport }));
-      assert.equal(url.searchParams.get('touringScene'), '0', 'Range v2 evaluation explicitly selects the geographic comparison');
+      assert.equal(url.searchParams.has('touringScene'), false, 'the trio stage cannot be switched off from a capture URL');
       assert.equal(url.searchParams.get('performance'), performance);
     }
   }

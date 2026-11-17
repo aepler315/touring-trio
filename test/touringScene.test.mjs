@@ -1,15 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveSettings, settingDefinition, disabledReason } from '../src/config/settingsRegistry.js';
+import { SETTINGS, resolveSettings, settingDefinition, disabledReason } from '../src/config/settingsRegistry.js';
 import { configureSettings } from '../src/config/appSettings.js';
 import { touringSceneEnabled, touringCameraAt, touringRangeMode, prepareTouringTerrain } from '../src/world/TouringScene.js';
 
-test('Touring Trio is the default with a visible reload setting', () => {
-  const def = settingDefinition('touringScene');
-  assert.equal(resolveSettings().entries.touringScene.value, true);
-  assert.equal(def.lifecycle, 'reload');
-  assert.notEqual(def.ui, false);
+test('Touring Trio is always on: no setting, URL flag or saved value turns it off', () => {
+  assert.equal(SETTINGS.some(def => def.id === 'touringScene'), false, 'no user-facing toggle exists');
   assert.equal(touringSceneEnabled(), true);
+  const storage = new Map([['touringScene', 'false']]);
+  const fakeStorage = { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k) };
+  for (const search of ['?touringScene=0', '?touringScene=false', '']) {
+    const { retired } = resolveSettings({ search, storage: fakeStorage });
+    if (search) assert.ok(retired.some(r => r.param === 'touringScene'), `${search} is reported as retired, not honoured`);
+    configureSettings({ search });
+    assert.equal(touringSceneEnabled(), true, `${search || 'saved false'} cannot remove the trio`);
+  }
+  configureSettings();
 });
 
 test('touring preparation loads a skyline without preparing the geographic terrain scene', async () => {
@@ -51,21 +57,11 @@ test('waterline and stage support scale together for export and resizing', () =>
   assert.equal(large.worldX, small.worldX);
 });
 
-test('pending reload changes cannot switch half the running scene', () => {
-  const settings = configureSettings({ search: '?touringScene=1' });
-  settings.set('touringScene', false, { persist: false });
-  assert.equal(touringSceneEnabled(), true, 'the running page keeps its initial scene');
-  configureSettings({ search: '?touringScene=0' });
-  assert.equal(touringSceneEnabled(), false, 'the next page applies the new scene');
-  configureSettings();
-});
-
 test('camera and terrain controls explain when the touring stage owns the picture', () => {
   const { entries } = resolveSettings();
   const values = Object.fromEntries(Object.entries(entries).map(([key, entry]) => [key, entry.value]));
   for (const id of ['rangeTour', 'rangeRenderer', 'buildPixelDetail']) {
     assert.match(disabledReason(settingDefinition(id), values) || '', /Touring Trio/);
-    assert.equal(disabledReason(settingDefinition(id), { ...values, touringScene: false }), null);
   }
   assert.equal(disabledReason(settingDefinition('pixelGrid'), values), null);
 });
