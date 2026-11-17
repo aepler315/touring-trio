@@ -81,10 +81,12 @@ Lifecycle: when a change reaches a running page.
 | Parameter | Setting | Values | Default | Lifecycle | In Settings | Persistence |
 | --- | --- | --- | --- | --- | --- | --- |
 | `touringScene` | Touring Trio stage | `1`, `0` | `on` | Reload | yes (developer) | Saved in this browser when changed in Settings; a URL value lasts for the visit |
+| `trioGroove` | Trio groove | `groove`, `reactive` | `groove` | Reload | yes (developer) | Saved in this browser when changed in Settings; a URL value lasts for the visit |
 | `landDance` | Land dance | 0–1 | `1` | Live | yes (advanced) | Saved in this browser when changed in Settings; a URL value lasts for the visit |
 | `rangeView` | Force a landscape view | text matching `^[A-Za-z0-9._-]{1,80}$` | automatic | Renderer restart | yes (developer) | Not saved; kept in the address bar so a reload or shared link reproduces it |
 
 - `touringScene` — The trio side scroller uses output-resolution wireframe bodies and foreground over pixel scenery. Engineering comparison only: switch off and reload to inspect the inherited landscape renderer.
+- `trioGroove` — Groove locks the trio’s shared beat clock to the analysed song grid while the grid is confident, and keeps the reactive behaviour in free time or low confidence. Reactive keeps the previous trio exactly, for comparison. The trio is built once per song, so a change applies after reload. Inactive unless: Only the Touring Trio stage has the trio.
 - `landDance` — How strongly the music moves ridges and drainages. 0 keeps the land still between growth steps. URL rule: `on` or empty is 1, `off` is 0, numbers clamp to 0–1, other text is 1. Inactive unless: Needs the 3D landscape renderer (Diagnostics → Engineering controls → Landscape renderer). The Touring Trio stage has a fixed water-level camera. Disable Touring Trio stage and reload to use geographic terrain and camera controls.
 - `rangeView` — Play every landscape against one catalog view instead of the song's own matches. Diagnostic: songs no longer choose their scenery. Inactive unless: Needs the 3D landscape renderer (Diagnostics → Engineering controls → Landscape renderer). The Teton highway tour forces its own view. The Touring Trio stage has a fixed water-level camera. Disable Touring Trio stage and reload to use geographic terrain and camera controls.
 

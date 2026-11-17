@@ -12,6 +12,8 @@ import { ExcursionDirector } from './ExcursionDirector.js';
 import { TouringGroundField } from '../world/TouringGroundField.js';
 import { TrioWander, TrioGaze } from './TrioWander.js';
 import { HypeDirector, slamAt } from './HypeDirector.js';
+import { SongBeatTransport } from './SongBeatTransport.js';
+import { GridAnchor, ANCHOR_MIN_CONFIDENCE } from './GridAnchor.js';
 
 const STEP = 1000 / 120;
 // Performer consumes this legacy scalar to choose its trick repertoire;
@@ -20,12 +22,27 @@ const PERFORMANCE = Object.freeze({ displayM: 1 });
 // The finale: every star Midasus wrote into her atlas goes supernova this
 // long before the song ends, as the song shatters.
 const ATLAS_DETONATE_LEAD_MS = 4000;
+// The build-up swell rides the grid: it fades in over this much confidence
+// above the live threshold, so it never pops on when the grid becomes live.
+const SWELL_CONFIDENCE_RAMP = 0.15;
 
 export class TrioPerformance {
   constructor({ timeline = [], durationMs = 0, bpm = 120, barGrid = [], beatMetadata = null,
     energyCurves = null, paramBus, seed = 315, stageW = 1280, stageH = 720,
-    particleMul = 1, ground = null, groundY = stageH * 625 / 720, sections = [], dropCues = [] } = {}) {
+    particleMul = 1, ground = null, groundY = stageH * 625 / 720, sections = [], dropCues = [],
+    songBeat = null, analyzedThroughMs = null, trioGroove = 'groove' } = {}) {
     this.song = { timeline, durationMs, bpm, barGrid, ...beatMetadata };
+    // One song clock: Simulation hands over its own transport; standalone
+    // use builds the identical one (same expression as Simulation.js).
+    this.songBeat = songBeat ?? new SongBeatTransport({ barGrid, ...beatMetadata, bpm: beatMetadata?.bpm ?? bpm });
+    this.analyzedThroughMs = Number.isFinite(analyzedThroughMs) ? analyzedThroughMs : null;
+    // 'reactive' is the pre-grid trio, kept bit-identical for the owner A/B:
+    // it never reads the grid. 'groove' locks the ensemble to it while it is
+    // live and takes the reactive path whenever it is not (free time,
+    // confidence at or below ANCHOR_MIN_CONFIDENCE, the end of an opening).
+    this.trioGroove = trioGroove === 'reactive' ? 'reactive' : 'groove';
+    // Immutable per-song data: never rebuilt by _reset or seek.
+    this.grid = this.trioGroove === 'groove' ? new GridAnchor(this.songBeat, { analyzedThroughMs: this.analyzedThroughMs }) : null;
     this.energyCurves = energyCurves;
     this.paramBus = paramBus;
     this.seed = seed; this.w = stageW; this.h = stageH;
@@ -65,7 +82,7 @@ export class TrioPerformance {
     this.jump = new JumpController(this.paramBus);
     this.jump.setKickTimes(this.kicks.map(e => e.tMs));
     this.performer = new MidioPerformer(this.seed);
-    this.ensemble = new EnsembleDirector(this.seed, { stageW: this.w, stageH: this.h });
+    this.ensemble = new EnsembleDirector(this.seed, { stageW: this.w, stageH: this.h, grooveLock: !!this.grid });
     this.ensemble._t = startMs / 1000;
     this.calm = new CalmDirector();
     this.vibe = new VibeDirector(this.song.timeline);
@@ -158,7 +175,14 @@ export class TrioPerformance {
     this.jump.update(nowMs);
     this.calm.update(nowMs, dt, this.energyCurves);
     this.vibe.update(nowMs, dt, this.energyCurves);
-    this.ensemble.update(nowMs, dt, this.vibe, this.jump.beatPeriodMs);
+    // The grid is read once per fixed step. Not live: exactly the reactive
+    // call (no anchor, no build-up), so swell(i) stays 1.
+    const grid = this.grid ? this.grid.update(nowMs) : null;
+    const gridLive = !!grid && grid.live;
+    if (gridLive) {
+      const swellGate = Math.min(1, (grid.confidence - ANCHOR_MIN_CONFIDENCE) / SWELL_CONFIDENCE_RAMP);
+      this.ensemble.update(nowMs, dt, this.vibe, this.jump.beatPeriodMs, grid, this.hype.buildUp * swellGate);
+    } else this.ensemble.update(nowMs, dt, this.vibe, this.jump.beatPeriodMs);
     const energy = this.energyCurves?.globalEnergyNorm?.(nowMs) ?? this.energyCurves?.globalEnergy?.(nowMs) ?? 0;
     const oldEnergy = this.energySlow;
     this.energySlow += (energy - this.energySlow) * (1 - Math.exp(-dt / 3));
@@ -182,7 +206,10 @@ export class TrioPerformance {
       free: true, trailX: plan.broshi.x, broshiVx: plan.broshi.vx, broshiSide: plan.broshi.side,
       broshiFacing: plan.broshi.facing, broshiLook: plan.broshi.look, midioVx: plan.midio.vx,
       midasusX: plan.midasus.x, midasusY: plan.midasus.y, tilt: plan.midasus.tilt,
-      stageW: this.w, worldSpeed: 220, epic: this.vibe.epic, midioY: this.midio.y };
+      stageW: this.w, worldSpeed: 220, epic: this.vibe.epic, midioY: this.midio.y,
+      // Shared build-up swell (1 unless the grid is live and building) and
+      // the felt beat, null when the grid is not live (Broshi.js).
+      swell: this.ensemble.swell(1), beat: gridLive ? grid.beat : null };
     // Midio's own place on the world's ground: Broshi's spring (and a
     // burrow's hole) are measured from it, and Simulation lands the kick
     // glow and ground pulses there, under him rather than at the origin.
@@ -197,7 +224,7 @@ export class TrioPerformance {
     this.broshi.update(nowMs, dt, this.midio, this.energyCurves, midioWorldX,
       this.groundY, this.calm.level, common, this.ground, this.particleMul ?? 1);
     this.broshi.groundY = this.groundAt(this.broshi.renderX);
-    this.midasus.update(nowMs, dt, this.calm.level, { ...common, phase: this.ensemble.phase(2),
+    this.midasus.update(nowMs, dt, this.calm.level, { ...common, phase: this.ensemble.phase(2), swell: this.ensemble.swell(2),
       x: common.midasusX, y: common.midasusY, broshiX: this.broshi.renderX, broshiY: this.broshi.groundY - this.broshi.hopY }, this.particleMul ?? 1);
     const voyage = this.midasus.voyage;
     const b = this.broshi, f = this.midasus;

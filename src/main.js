@@ -1996,6 +1996,10 @@ function startTimeline(timelineData, extra = {}) {
       // An opening-only analysis must not schedule the finale off the
       // opening's last note (SongFinale.analyzeSongFinale).
       analyzedThroughMs: timelineData.opening ? timelineData.opening.analyzedMs : null,
+      // Adopting the whole-song analysis rebuilds this Simulation
+      // (adoptFullAnalysisLive -> startTimeline), so the trio's grid and its
+      // analyzedThroughMs taper never outlive the opening.
+      trioGroove: settings.get('trioGroove'),
       // Logical stage always 1280×720 — canvas buffer may be 4K.
       canvasWidth: STAGE_W,
       canvasHeight: STAGE_H,

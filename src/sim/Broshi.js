@@ -448,6 +448,11 @@ export class Broshi {
     // Shared build-up swell (EnsembleDirector.swell) -- see Midasus/Renderer
     // for the other two; 1 (no-op) outside a build-up.
     this._swell = ensemble && ensemble.swell != null ? ensemble.swell : 1;
+    // The felt beat (GridAnchor), present only while the song grid is live:
+    // surges last one real bar and the echo hop answers on the "and".
+    // Without it, the pre-grid constants (a 500 ms "bar", a 120 ms flam).
+    const beat = ensemble && ensemble.beat;
+    this._lastBarPeriodMs = beat ? beat.periodMs * beat.numerator : 500;
     // Rare shared transition tumble (see EnsembleDirector.maybeTumble).
     this._tumbleRotX = ensemble ? (ensemble.tumbleRotX || 0) : 0;
     this._tumbleRotY = ensemble ? (ensemble.tumbleRotY || 0) : 0;
@@ -516,7 +521,7 @@ export class Broshi {
     if (ensemble && ensemble.discCue) this._discStartMs = nowMs;
 
     // Echo hop: a half-beat after ANY landing, he hops right along with him.
-    if (justLanded) this._echoHopAnchorMs = nowMs + Math.max(120, (this._lastBarPeriodMs || 500) / 8);
+    if (justLanded) this._echoHopAnchorMs = nowMs + (beat ? beat.periodMs / 2 : Math.max(120, (this._lastBarPeriodMs || 500) / 8));
 
     this._wasAirborne = midioAirborne;
 

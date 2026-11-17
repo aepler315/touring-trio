@@ -55,6 +55,13 @@ const ANCHOR_OFFSET = [0, 0.55, -0.42]; // rad, per character
 // the "distinct per character" guarantee stops holding at some vibes.
 const ANCHOR_PULL_RATE = 8; // rad/s per rad of phase error, scaled by confidence
 const ANCHOR_MIN_CONFIDENCE = 0.05; // below this the anchor is treated as absent
+// Groove lock (trioGroove='groove', GridAnchor.js): the anchor is the song's
+// own beat grid rather than a tap. A live grid sets the natural frequency
+// outright (no lerp toward the kick EMA, whose 1&3 doubling would leak in),
+// fades each character's private detune by (1 - confidence), and pulls
+// harder. Steady-state pocket error ~ detune*(1-conf)/(14*conf): under 3
+// degrees at conf .7. ANCHOR_OFFSET stays each character's pocket.
+const ANCHOR_PULL_RATE_GROOVE = 14;
 
 // Shared build-up swell: HypeDirector.buildUp (a crescendo read, not just
 // the rare drop-triggered surge) modulates a scale term every character
@@ -65,7 +72,8 @@ const ANCHOR_MIN_CONFIDENCE = 0.05; // below this the anchor is treated as absen
 const SWELL_GAIN = 0.38;
 
 export class EnsembleDirector {
-  constructor(seed = 1, { stageW = 1280, stageH = 720 } = {}) {
+  constructor(seed = 1, { stageW = 1280, stageH = 720, grooveLock = false } = {}) {
+    this.grooveLock = !!grooveLock;
     const rand = mulberry32((seed ^ 0x3a7e) >>> 0 || 1);
     this.w = stageW;
     this.h = stageH;
@@ -204,7 +212,10 @@ export class EnsembleDirector {
     // A confident anchor gradually pulls the ensemble's own natural
     // frequency toward the player's period too -- otherwise the phase pull
     // below fights a base rate still set by the chart's beat.
-    const effectivePeriodMs = anchorLive ? lerp(beatPeriodMs || 500, anchor.periodMs, anchorConf) : (beatPeriodMs || 500);
+    const lock = this.grooveLock && anchorLive;
+    const effectivePeriodMs = lock ? anchor.periodMs
+      : anchorLive ? lerp(beatPeriodMs || 500, anchor.periodMs, anchorConf) : (beatPeriodMs || 500);
+    const detuneGain = lock ? 1 - anchorConf : 1;
     const omega0 = TWO_PI / Math.max(0.25, effectivePeriodMs / 1000);
 
     const wAlpha = 1 - Math.exp(-dtSec / PRESENCE_TAU);
@@ -230,14 +241,14 @@ export class EnsembleDirector {
     const R = wsum > 1e-6 ? Math.hypot(sc, ss) / wsum : 0;
     const psi = Math.atan2(ss, sc);
     for (let i = 0; i < 3; i++) {
-      this.theta[i] += (omega0 + DETUNES[i] + this.weights[i] * this.K * R * Math.sin(psi - this.theta[i])) * dtSec;
+      this.theta[i] += (omega0 + DETUNES[i] * detuneGain + this.weights[i] * this.K * R * Math.sin(psi - this.theta[i])) * dtSec;
       if (this.theta[i] > TWO_PI) this.theta[i] -= TWO_PI;
       else if (this.theta[i] < 0) this.theta[i] += TWO_PI;
     }
     // The anchor pull itself: each character eases toward basePhase +
     // its own offset, at a rate scaled by how confident the anchor is.
     if (anchorLive) {
-      const pullRate = ANCHOR_PULL_RATE * anchorConf;
+      const pullRate = (lock ? ANCHOR_PULL_RATE_GROOVE : ANCHOR_PULL_RATE) * anchorConf;
       const basePhase = anchor.phaseRad(nowMs);
       for (let i = 0; i < 3; i++) {
         const target = ((basePhase + ANCHOR_OFFSET[i]) % TWO_PI + TWO_PI) % TWO_PI;

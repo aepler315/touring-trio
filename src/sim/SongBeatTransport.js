@@ -39,16 +39,23 @@ export class SongBeatTransport {
     return s.beat + (tMs - s.tMs) / s.beatPeriodMs;
   }
 
-  snapshotAt(tMs) {
+  /** Fill a caller-owned object with the snapshot at tMs and return it.
+   * Two binary searches (tempo segment, meter) and no allocation, so the
+   * trio's fixed step can read the song clock every tick. */
+  writeSnapshot(tMs, out) {
     const s = this.segments[indexAt(this.segments, tMs, 'tMs')];
-    const beat = this._beatAt(tMs) - this.originBeat;
+    const beat = s.beat + (tMs - s.tMs) / s.beatPeriodMs - this.originBeat;
     const meter = this.meters.length ? this.meters[indexAt(this.meters, tMs, 'ms')] : null;
-    return Object.freeze({
-      timeMs: tMs, periodMs: s.beatPeriodMs, beatIndex: Math.floor(beat),
-      phase01: this.freeTime ? 0 : beat - Math.floor(beat),
-      anchorMs: s.tMs - (s.beat - this.originBeat) * s.beatPeriodMs,
-      confidence: this.freeTime ? 0 : s.confidence ?? this.confidence,
-      freeTime: this.freeTime, numerator: meter?.numerator ?? 4, denominator: meter?.denominator ?? 4,
-    });
+    const beatIndex = Math.floor(beat);
+    out.timeMs = tMs; out.periodMs = s.beatPeriodMs; out.beatIndex = beatIndex;
+    out.phase01 = this.freeTime ? 0 : beat - beatIndex;
+    out.anchorMs = s.tMs - (s.beat - this.originBeat) * s.beatPeriodMs;
+    out.confidence = this.freeTime ? 0 : s.confidence ?? this.confidence;
+    out.freeTime = this.freeTime; out.numerator = meter?.numerator ?? 4; out.denominator = meter?.denominator ?? 4;
+    return out;
+  }
+
+  snapshotAt(tMs) {
+    return Object.freeze(this.writeSnapshot(tMs, {}));
   }
 }

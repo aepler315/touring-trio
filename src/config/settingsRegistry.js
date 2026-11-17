@@ -297,6 +297,17 @@ export const SETTINGS = Object.freeze([
     description: 'The trio side scroller uses output-resolution wireframe bodies and foreground over pixel scenery. Engineering comparison only: switch off and reload to inspect the inherited landscape renderer.',
     persist: 'saved', storage: unified('touringScene'), lifecycle: 'reload',
   },
+  {
+    id: 'trioGroove', url: 'trioGroove', section: 'landscape', group: 'Touring Trio', tier: 'developer', maturity: 'experimental',
+    label: 'Trio groove', type: 'enum', default: 'groove',
+    options: [
+      { value: 'groove', label: 'Groove — lock to the song grid' },
+      { value: 'reactive', label: 'Reactive — previous kick-driven trio' },
+    ],
+    description: 'Groove locks the trio’s shared beat clock to the analysed song grid while the grid is confident, and keeps the reactive behaviour in free time or low confidence. Reactive keeps the previous trio exactly, for comparison. The trio is built once per song, so a change applies after reload.',
+    persist: 'saved', storage: unified('trioGroove'), lifecycle: 'reload',
+    requires: [{ id: 'touringScene', is: true, reason: 'Only the Touring Trio stage has the trio.' }],
+  },
   // ---- Appearance
   {
     id: 'pixelGrid', url: 'pixelGrid', section: 'appearance', group: 'Resolution', tier: 'basic', maturity: 'stable',

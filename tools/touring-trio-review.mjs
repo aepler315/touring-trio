@@ -92,7 +92,7 @@ export function reviewProblems(run) {
   return problems;
 }
 
-function entryUrl(url, args, mode) {
+export function entryUrl(url, args, mode) {
   const entry = new URL(url);
   const controls = { bulkExport: 1, exportW: args.width, exportH: args.height, seed: args.seed,
     perf: 'high', touringScene: mode === 'target' || args.beforeTouring ? '1' : '0', rangeRenderer: 'legacy', rangeTour: 'off',

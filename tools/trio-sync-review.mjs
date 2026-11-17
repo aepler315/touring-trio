@@ -1,0 +1,173 @@
+// The trio sync table: replays synthetic grid fixtures and (optionally) a real
+// song's analysis through TrioSyncScore, for this checkout and an older one.
+// node tools/trio-sync-review.mjs --out .smoke/sync [--before CHECKOUT]
+//   [--audio WAV | --analysis DUMP.json | --no-audio] [--browser chrome.exe]
+// The real song's analysis comes from the production analyser in a muted
+// headless browser and is written next to the report as derived numbers only
+// (onset times, curves): no audio. Keep it under .smoke/; never commit it.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { syncFixtures } from '../src/eval/TrioSyncFixtures.js';
+import { trioSongInputs, songTransport, scoreTrioSync, confidenceDistribution, measureSeekRebuild } from '../src/eval/TrioSyncScore.js';
+import { EnergyCurves } from '../src/audio/EnergyCurves.js';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const DEFAULT_AUDIO = 'C:/Users/aeple/midio-dual-summits/.smoke/dual-summits-after-final/classicPlus/review-audio/audio.wav';
+
+export function parseSyncArgs(argv) {
+  if (argv.length === 1 && ['--help', '-h'].includes(argv[0])) return { help: true };
+  const args = { source: root, audio: DEFAULT_AUDIO, analysis: null, noAudio: false, seed: 315, browser: null, before: null, out: null, seekAtMs: 500000, label: null };
+  const keys = new Set(['out', 'source', 'before', 'audio', 'analysis', 'seed', 'browser', 'seekAtMs', 'label']);
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--no-audio') { args.noAudio = true; continue; }
+    const key = argv[i].slice(2);
+    if (!argv[i].startsWith('--') || !keys.has(key)) throw new Error(`unknown argument ${argv[i]}`);
+    if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw new Error(`missing value for ${argv[i]}`);
+    args[key] = argv[++i];
+  }
+  if (!args.out) throw new Error('--out NEW_DIRECTORY is required');
+  args.seed = Number(args.seed); args.seekAtMs = Number(args.seekAtMs);
+  if (!Number.isInteger(args.seed) || args.seed < 0) throw new Error('seed must be uint32');
+  return args;
+}
+
+/** Rebuild a dumped analysis into the trio's inputs. */
+export function songFromDump(dump) {
+  const e = dump.energy;
+  let energyCurves = null;
+  if (e) {
+    energyCurves = new EnergyCurves(dump.durationMs, e.rateHz);
+    energyCurves.n = e.n;
+    energyCurves.bands = e.bands.map(b => Float32Array.from(b));
+    energyCurves.rmsBands = e.rmsBands ? e.rmsBands.map(b => Float32Array.from(b)) : null;
+  }
+  return trioSongInputs({ ...dump, energyCurves }, { seed: dump.seed });
+}
+
+async function dumpAnalysis(args) {
+  const { chromium } = await import('playwright');
+  const { snapshotSource, serveSnapshot } = await import('./lib/visual-evaluation-server.mjs');
+  const { seedBrowserConstruction, installSeedReceiver } = await import('./lib/landscape-browser.mjs');
+  const { entryUrl } = await import('./touring-trio-review.mjs');
+  const server = await serveSnapshot(await snapshotSource(args.source));
+  const browser = await chromium.launch({ headless: true,
+    ...(args.browser || process.env.PLAYWRIGHT_CHROMIUM_PATH ? { executablePath: args.browser || process.env.PLAYWRIGHT_CHROMIUM_PATH } : {}),
+    args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  try {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, serviceWorkers: 'block' });
+    await context.addInitScript(seedBrowserConstruction, args.seed);
+    await context.addInitScript(installSeedReceiver);
+    await context.addInitScript(() => {
+      const Native = window.AudioContext;
+      window.AudioContext = class extends Native { constructor(options = {}) { super({ ...options, sampleRate: 48000 }); } };
+    });
+    const origin = new URL(server.url).origin;
+    await context.route('**/*', route => {
+      const url = new URL(route.request().url());
+      return url.origin === origin || ['data:', 'blob:'].includes(url.protocol) ? route.continue() : route.abort();
+    });
+    const page = await context.newPage(); page.setDefaultTimeout(60000);
+    await page.goto(entryUrl(server.url, { width: 1280, height: 720, seed: args.seed, beforeTouring: false }, 'target'));
+    const lyrics = page.locator('#lyricGroundingBtn');
+    if (await lyrics.count() && await lyrics.getAttribute('aria-pressed') === 'true') await lyrics.evaluate(button => button.click());
+    await page.locator('#fileInput').setInputFiles(path.resolve(args.audio));
+    await page.waitForFunction(() => window.__SMW?.sim || window.__SMW_EXPORT_ERROR
+      || [...document.querySelectorAll('.worldCardPlayBtn')].some(button => button.getBoundingClientRect().width > 0), null, { timeout: 300000 });
+    if (!await page.evaluate(() => !!window.__SMW?.sim)) {
+      await page.locator('[data-base-world-id="alpine"] .worldCardPlayBtn').click();
+      await page.waitForFunction(() => !!window.__SMW?.sim || window.__SMW_EXPORT_ERROR, null, { timeout: 300000 });
+    }
+    await page.waitForFunction(() => window.__SMW?.exportReady || window.__SMW_EXPORT_ERROR, null, { timeout: 300000 });
+    return await page.evaluate(() => {
+      const sim = window.__SMW.sim, c = sim.conductor, ec = sim.energyCurves;
+      const beatMetadata = { ...c.beatMetadata }; delete beatMetadata.barGrid;
+      return { kind: 'analysis-dump', durationMs: c.durationMs, bpm: sim.bpm, seed: sim.songSeed,
+        timeline: c.timeline, barGrid: c.barGrid, ...beatMetadata,
+        // A whole-song analysis gives the coda its curves; an opening does not.
+        wholeSong: !!sim.coda?.energyCurves || c.timeline.at(-1)?.tMs > c.durationMs * .9,
+        lastEventMs: c.timeline.at(-1)?.tMs ?? 0,
+        sections: (sim.biomes.sections || []).map(s => ({ startMs: s.startMs, kind: s.kind, lyricText: s.lyricText ?? null,
+          lyricSymbol: s.lyricSymbol ?? s.symbol ?? null })),
+        energy: ec ? { rateHz: ec.rateHz, n: ec.n, bands: ec.bands.map(b => Array.from(b)),
+          rmsBands: ec.rmsBands ? ec.rmsBands.map(b => Array.from(b)) : null } : null };
+    });
+  } finally { await browser.close(); await server.close(); }
+}
+
+const fmt = (v, d = 2) => v == null || !Number.isFinite(v) ? '–' : v.toFixed(d);
+
+export function syncTable(rows) {
+  const header = '| song | run | char | BAS | offset ms | cov70 | R | downbeat | grounded % | tricks/min |\n|---|---|---|---|---|---|---|---|---|---|';
+  const lines = [];
+  for (const row of rows) for (const [name, c] of Object.entries(row.score.characters)) {
+    lines.push(`| ${row.song} | ${row.run} | ${name} | ${fmt(c.bas, 3)} | ${fmt(c.offsetMs, 1)} | ${fmt(c.coverage70, 3)} | ${fmt(c.phaseLockR, 3)} | ${fmt(c.downbeatRatio, 2)} | ${name === 'midio' ? fmt(c.groundedKickPct, 1) : ''} | ${name === 'midio' ? fmt(c.tricksPerMin, 1) : ''} |`);
+  }
+  return [header, ...lines].join('\n');
+}
+
+export async function main(argv = process.argv.slice(2)) {
+  const args = parseSyncArgs(argv);
+  if (args.help) {
+    console.log('Usage: node tools/trio-sync-review.mjs --out NEW_DIR [--before CHECKOUT] [--audio WAV | --analysis DUMP.json | --no-audio] [--label NAME] [--browser FILE] [--seed 315] [--seekAtMs 500000]');
+    return;
+  }
+  const out = path.resolve(args.out);
+  await fs.mkdir(path.dirname(out), { recursive: true });
+  await fs.mkdir(out);
+  const songs = Object.entries(syncFixtures()).map(([name, data]) => ({ name, song: trioSongInputs(data) }));
+  let real = null;
+  if (args.analysis) real = JSON.parse(await fs.readFile(path.resolve(args.analysis), 'utf8'));
+  else if (!args.noAudio) {
+    console.log('analysing the real song in a headless browser…');
+    real = await dumpAnalysis(args);
+    await fs.writeFile(path.join(out, 'analysis.json'), JSON.stringify(real));
+  }
+  if (real) songs.push({ name: args.label || path.basename(args.analysis || args.audio).replace(/\.(json|wav)$/i, '') || 'real', song: songFromDump(real), real: true, wholeSong: real.wholeSong });
+  const load = async (source) => (await import(pathToFileURL(path.join(path.resolve(source), 'src/sim/TrioPerformance.js')).href)).TrioPerformance;
+  const runs = [];
+  if (args.before) runs.push({ run: 'before', TrioPerformance: await load(args.before), trioOptions: {} });
+  const Target = await load(args.source);
+  runs.push({ run: 'target', TrioPerformance: Target, trioOptions: {} });
+  runs.push({ run: 'target-reactive', TrioPerformance: Target, trioOptions: { trioGroove: 'reactive' } });
+  const report = { version: 1, controls: { ...args }, songs: [], rows: [], seek: [],
+    scope: 'Headless node replay on the fixed 120 Hz lattice. Seek timings are node wall time on this machine, not device FPS.' };
+  for (const { name, song, real: isReal, wholeSong } of songs) {
+    const confidence = confidenceDistribution(songTransport(song), song.durationMs);
+    report.songs.push({ name, durationMs: song.durationMs, real: !!isReal, wholeSong: wholeSong ?? null,
+      kicks: song.timeline.filter(e => e.role === 'RHYTHM' && e.kick).length, confidence });
+    for (const r of runs) {
+      const score = scoreTrioSync({ TrioPerformance: r.TrioPerformance, song, trioOptions: r.trioOptions });
+      report.rows.push({ song: name, run: r.run, score });
+      console.log(`${name} ${r.run}: midio R ${fmt(score.characters.midio.phaseLockR, 3)} BAS ${fmt(score.characters.midio.bas, 3)} grounded ${fmt(score.characters.midio.groundedKickPct, 1)}% tricks ${fmt(score.characters.midio.tricksPerMin, 1)}/min`);
+    }
+    if (isReal) for (const r of runs) {
+      // Interleave warm-up: the first seek pays module JIT for every run.
+      measureSeekRebuild({ TrioPerformance: r.TrioPerformance, song, trioOptions: r.trioOptions, atMs: 30000, runs: 1 });
+    }
+    if (isReal) for (const r of runs) {
+      report.seek.push({ song: name, run: r.run, ...measureSeekRebuild({ TrioPerformance: r.TrioPerformance, song, trioOptions: r.trioOptions, atMs: args.seekAtMs, runs: 5 }) });
+    }
+  }
+  const confTable = ['| song | samples | p05 | p25 | p50 | p75 | p95 | >.05 | >.2 | >.5 | >.7 | segments |', '|---|---|---|---|---|---|---|---|---|---|---|---|',
+    ...report.songs.map(s => { const c = s.confidence; return `| ${s.name} | ${c.samples} | ${fmt(c.p05, 3)} | ${fmt(c.p25, 3)} | ${fmt(c.p50, 3)} | ${fmt(c.p75, 3)} | ${fmt(c.p95, 3)} | ${fmt(c.above05, 3)} | ${fmt(c.above20, 3)} | ${fmt(c.above50, 3)} | ${fmt(c.above70, 3)} | ${c.segmentCount} |`; })].join('\n');
+  const seekTable = report.seek.length ? ['| song | run | seek to ms | median ms | samples ms |', '|---|---|---|---|---|',
+    ...report.seek.map(s => `| ${s.song} | ${s.run} | ${s.atMs} | ${fmt(s.medianMs, 1)} | ${s.samplesMs.map(v => v.toFixed(1)).join(', ')} |`)].join('\n') : '(no real song: seek timing not measured)';
+  const md = `# Trio sync review\n\n${report.scope}\n\n## Grid confidence (SongBeatTransport, every 250 ms)\n\n${confTable}\n\n## Sync table\n\n${syncTable(report.rows)}\n\n## Cold seek rebuild\n\n${seekTable}\n`;
+  await fs.writeFile(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
+  await fs.writeFile(path.join(out, 'sync-table.md'), md);
+  console.log(md);
+  return report;
+}
+
+async function isMainModule() {
+  if (!process.argv[1]) return false;
+  try {
+    const [invoked, current] = await Promise.all([fs.realpath(process.argv[1]), fs.realpath(fileURLToPath(import.meta.url))]);
+    return process.platform === 'win32' ? invoked.toLowerCase() === current.toLowerCase() : invoked === current;
+  } catch { return false; }
+}
+
+if (await isMainModule()) {
+  try { await main(); } catch (error) { console.error(error.stack || error.message); process.exitCode = 1; }
+}

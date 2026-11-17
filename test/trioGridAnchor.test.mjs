@@ -1,0 +1,265 @@
+// Groove Lock M1: one song clock (SongBeatTransport -> GridAnchor) for the
+// trio's ensemble, and the reactive A/B path kept bit-identical.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createHash } from 'node:crypto';
+import { SongBeatTransport } from '../src/sim/SongBeatTransport.js';
+import { GridAnchor, tactusFactor, ANCHOR_MIN_CONFIDENCE } from '../src/sim/GridAnchor.js';
+import { TrioPerformance } from '../src/sim/TrioPerformance.js';
+import { Simulation } from '../src/sim/Simulation.js';
+import { Conductor } from '../src/core/Conductor.js';
+import { ParamBus } from '../src/core/ParamBus.js';
+import { gridSong } from '../src/eval/TrioSyncFixtures.js';
+import { trioSongInputs, trioTrajectory } from '../src/eval/TrioSyncScore.js';
+import { adoptFullAnalysis } from '../src/audio/OpeningAnalysis.js';
+import { mulberry32 } from '../src/utils/math.js';
+
+const STEP = 1000 / 120;
+const TWO_PI = Math.PI * 2;
+const sha = s => createHash('sha256').update(s).digest('hex');
+
+// The pre-M1 snapshotAt, verbatim in behaviour, as the reference.
+function legacySnapshot(tr, tMs) {
+  const idx = (items, key) => { let lo = 0, hi = items.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (items[mid][key] <= tMs) lo = mid + 1; else hi = mid; } return Math.max(0, lo - 1); };
+  const s = tr.segments[idx(tr.segments, 'tMs')];
+  const beat = (s.beat + (tMs - s.tMs) / s.beatPeriodMs) - tr.originBeat;
+  const meter = tr.meters.length ? tr.meters[idx(tr.meters, 'ms')] : null;
+  return { timeMs: tMs, periodMs: s.beatPeriodMs, beatIndex: Math.floor(beat),
+    phase01: tr.freeTime ? 0 : beat - Math.floor(beat),
+    anchorMs: s.tMs - (s.beat - tr.originBeat) * s.beatPeriodMs,
+    confidence: tr.freeTime ? 0 : s.confidence ?? tr.confidence,
+    freeTime: tr.freeTime, numerator: meter?.numerator ?? 4, denominator: meter?.denominator ?? 4 };
+}
+
+const transportFor = data => {
+  const c = new Conductor(); c.load(data);
+  return new SongBeatTransport({ ...c.beatMetadata, bpm: c.beatMetadata.bpm ?? data.bpm });
+};
+
+function trioFor(data, options = {}) {
+  return new TrioPerformance({ ...trioSongInputs(data), paramBus: new ParamBus(), ...options });
+}
+
+/** Phase-lock magnitude of character i against the song phase over [fromMs, toMs]. */
+function phaseLock(trio, transport, i, fromMs, toMs) {
+  let c = 0, s = 0, n = 0;
+  const snap = {};
+  for (let k = 1; k * STEP <= toMs; k++) {
+    trio.update(k * STEP);
+    if (k * STEP < fromMs) continue;
+    const a = trio.ensemble.phase(i) - TWO_PI * transport.writeSnapshot(k * STEP, snap).phase01;
+    c += Math.cos(a); s += Math.sin(a); n++;
+  }
+  return Math.hypot(c, s) / n;
+}
+
+test('writeSnapshot fills a caller object identical to snapshotAt, without allocating per call', () => {
+  const rand = mulberry32(1234);
+  const fixtures = {
+    'four-four': gridSong({ bpm: 120, numerator: 4, bars: 16 }),
+    'three-four': gridSong({ bpm: 150, numerator: 3, kicks: 'waltz', bars: 16 }),
+    drift: gridSong({ bpm: 112, drift: true, bars: 48 }),
+    'free-time': gridSong({ bpm: 120, freeTime: true, bars: 16 }),
+  };
+  for (const [name, data] of Object.entries(fixtures)) {
+    const tr = transportFor(data);
+    if (name === 'drift') assert.ok(tr.segments.length >= 5, 'the drifting fixture has a tempo map');
+    const out = {};
+    for (let i = 0; i < 500; i++) {
+      const t = rand() * data.durationMs;
+      const written = tr.writeSnapshot(t, out);
+      assert.equal(written, out, 'returns the caller-owned object');
+      const frozen = tr.snapshotAt(t);
+      assert.ok(Object.isFrozen(frozen));
+      assert.deepStrictEqual({ ...written }, { ...frozen }, `${name} @ ${t}`);
+      assert.deepStrictEqual({ ...frozen }, legacySnapshot(tr, t), `${name} snapshotAt unchanged @ ${t}`);
+    }
+  }
+});
+
+test('the trio reads the same song clock Simulation owns', () => {
+  const data = gridSong({ bpm: 120, bars: 8, drift: true });
+  const conductor = new Conductor(); conductor.load(data);
+  const sim = new Simulation(conductor, new ParamBus(), { touringScene: true, songSeed: 315, energyCurves: data.energyCurves, bpm: 120 });
+  try {
+    sim.biomes.pumpStripPrewarm = () => {};
+    assert.equal(sim.trio.songBeat, sim.songBeat, 'Simulation hands the trio its own transport');
+    // A standalone trio builds an identical one.
+    const alone = trioFor(data);
+    const a = {}, b = {};
+    for (let t = 0; t < data.durationMs; t += 997) {
+      assert.deepStrictEqual(alone.songBeat.writeSnapshot(t, a), sim.songBeat.writeSnapshot(t, b), `@ ${t}`);
+    }
+  } finally { sim.dispose(); }
+});
+
+test('a confident 120 bpm 4/4 grid phase-locks the ensemble within four bars (reactive does not)', () => {
+  const data = gridSong({ bpm: 120, bars: 16, confidence: .9 });
+  const tr = transportFor(data);
+  const groove = phaseLock(trioFor(data), tr, 0, 8000, 24000);
+  const reactive = phaseLock(trioFor(data, { trioGroove: 'reactive' }), tr, 0, 8000, 24000);
+  assert.ok(groove > .95, `groove R ${groove}`);
+  assert.ok(reactive < .5, `reactive R ${reactive}: the pre-grid ensemble free-runs against the song`);
+  for (const i of [1, 2]) assert.ok(phaseLock(trioFor(data), tr, i, 8000, 24000) > .95, `character ${i} keeps a fixed pocket`);
+});
+
+test('with kicks on 1 and 3 the ensemble runs at the grid period, not the kick spacing', () => {
+  const data = gridSong({ bpm: 120, kicks: 'oneThree', bars: 16, confidence: .9 });
+  const rate = (trio) => {
+    let unwrapped = 0, prev = null, startTheta = null;
+    for (let k = 1; k * STEP <= 24000; k++) {
+      trio.update(k * STEP);
+      const th = trio.ensemble.phase(0);
+      if (prev !== null) { let d = th - prev; if (d < -Math.PI) d += TWO_PI; if (d > Math.PI) d -= TWO_PI; unwrapped += d; }
+      prev = th;
+      if (k * STEP >= 8000 && startTheta === null) startTheta = unwrapped;
+    }
+    return (unwrapped - startTheta) / 16;
+  };
+  const groove = rate(trioFor(data));
+  const reactive = rate(trioFor(data, { trioGroove: 'reactive' }));
+  const gridOmega = TWO_PI / .5;
+  assert.ok(Math.abs(groove - gridOmega) / gridOmega < .01, `groove omega ${groove} vs grid ${gridOmega}`);
+  assert.ok(Math.abs(reactive - TWO_PI / 1) < Math.abs(reactive - gridOmega), `reactive follows the 1000 ms kick spacing (${reactive})`);
+});
+
+test('trioGroove=reactive reproduces the pre-series trio bit for bit', () => {
+  // Digests of trioTrajectory over the pre-M1 TrioPerformance (origin/main
+  // 0b95b77), recorded from that checkout. Every step's phases, swells,
+  // poses and companion state.
+  const golden = {
+    'four-120-build': 'afdede3823a5f86de8aca4852b961ca096dab807113b101a130f3a3fb69e8a49',
+    'one-three-96': 'cc5dee31cdcc46c08a4ad0a2dbd5efdcb4c39db0de05ace86506de13a6ae593f',
+  };
+  const fixtures = { 'four-120-build': { bpm: 120, bars: 24, build: true }, 'one-three-96': { bpm: 96, kicks: 'oneThree', bars: 16 } };
+  for (const [name, opts] of Object.entries(fixtures)) {
+    const song = trioSongInputs(gridSong(opts));
+    const reactive = trioTrajectory({ TrioPerformance, song, trioOptions: { trioGroove: 'reactive' }, toMs: song.durationMs });
+    assert.equal(sha(reactive), golden[name], name);
+    const groove = trioTrajectory({ TrioPerformance, song, toMs: song.durationMs });
+    assert.notEqual(sha(groove), golden[name], `${name}: groove does change a confident grid`);
+  }
+});
+
+test('in free time groove equals reactive bit for bit', () => {
+  const song = trioSongInputs(gridSong({ bpm: 120, freeTime: true, bars: 16 }));
+  assert.equal(trioTrajectory({ TrioPerformance, song, toMs: song.durationMs }),
+    trioTrajectory({ TrioPerformance, song, trioOptions: { trioGroove: 'reactive' }, toMs: song.durationMs }));
+  // ... and at or below the live threshold.
+  const weak = trioSongInputs(gridSong({ bpm: 120, confidence: ANCHOR_MIN_CONFIDENCE, bars: 8 }));
+  assert.equal(trioTrajectory({ TrioPerformance, song: weak, toMs: weak.durationMs }),
+    trioTrajectory({ TrioPerformance, song: weak, trioOptions: { trioGroove: 'reactive' }, toMs: weak.durationMs }));
+});
+
+test('the build-up swell breathes only on a live grid', () => {
+  const data = gridSong({ bpm: 120, bars: 48, build: true });
+  const peak = (trio) => {
+    let max = 1;
+    for (let k = 1; k * STEP <= data.durationMs; k++) {
+      trio.update(k * STEP);
+      for (const i of [0, 1, 2]) max = Math.max(max, trio.ensemble.swell(i));
+      assert.equal(trio.broshi._swell, trio.ensemble.swell(1));
+    }
+    return max;
+  };
+  assert.ok(peak(trioFor(data)) > 1.05, 'groove: swell rises above 1 in the crescendo');
+  assert.equal(peak(trioFor(data, { trioGroove: 'reactive' })), 1, 'reactive: swell stays 1, as before');
+});
+
+test('a partial analysis cut at 40% tapers confidence to 0 at analyzedThroughMs with no NaN', () => {
+  const data = gridSong({ bpm: 120, bars: 24, confidence: .9 });
+  const cut = Math.round(data.durationMs * .4);
+  const trio = trioFor(data, { analyzedThroughMs: cut });
+  for (let k = 1; k * STEP <= data.durationMs; k++) {
+    const t = k * STEP;
+    trio.update(t);
+    for (const i of [0, 1, 2]) assert.ok(Number.isFinite(trio.ensemble.phase(i)) && Number.isFinite(trio.ensemble.swell(i)), `finite @ ${t}`);
+    assert.ok(Number.isFinite(trio.midio.y) && Number.isFinite(trio.broshi.hopY) && Number.isFinite(trio.midasus.p.y), `finite pose @ ${t}`);
+    if (t >= cut) assert.equal(trio.grid.confidence, 0, `no grid past the opening @ ${t}`);
+    if (t >= cut) assert.equal(trio.grid.live, false);
+  }
+  const g = new GridAnchor(transportFor(data), { analyzedThroughMs: cut });
+  assert.ok(Math.abs(g.update(cut - 1000).confidence - .45) < 1e-9, 'halfway down the 2 s taper');
+  assert.equal(g.update(cut).confidence, 0);
+  assert.ok(g.update(cut - 2500).confidence > .89);
+  // Simulation passes the cut only for a partial analysis.
+  const conductor = new Conductor(); conductor.load(data);
+  const partial = new Simulation(conductor, new ParamBus(), { touringScene: true, songSeed: 315, energyCurves: data.energyCurves, bpm: 120, analyzedThroughMs: cut });
+  const whole = new Simulation(conductor, new ParamBus(), { touringScene: true, songSeed: 315, energyCurves: data.energyCurves, bpm: 120, analyzedThroughMs: data.durationMs });
+  try {
+    assert.equal(partial.trio.analyzedThroughMs, cut);
+    assert.equal(whole.trio.analyzedThroughMs, null);
+  } finally { partial.dispose(); whole.dispose(); }
+});
+
+test('Broshi answers a landing on the "and" of the felt beat, and surges for one bar', () => {
+  const data = gridSong({ bpm: 120, bars: 16, confidence: .9 });
+  for (const mode of ['groove', 'reactive']) {
+    const trio = trioFor(data, { trioGroove: mode });
+    let landings = 0;
+    for (let k = 1; k * STEP <= data.durationMs; k++) {
+      const t = k * STEP;
+      trio.update(t);
+      if (!trio.jump.pendingLanding) continue;
+      landings++;
+      const lead = trio.broshi._echoHopAnchorMs - t;
+      if (mode === 'groove') {
+        assert.ok(Math.abs(lead - trio.grid.beat.periodMs / 2) <= STEP, `echo at landing + period/2 (${lead})`);
+        assert.equal(trio.broshi._lastBarPeriodMs, trio.grid.beat.periodMs * 4);
+      } else {
+        assert.ok(Math.abs(lead - 120) < 1e-6, `reactive keeps the 120 ms flam (${lead})`);
+        assert.equal(trio.broshi._lastBarPeriodMs, 500);
+      }
+    }
+    assert.ok(landings > 10, `${mode}: ${landings} landings`);
+  }
+});
+
+test('cold seek deep-equals continuous play for phases, swell and Broshi', () => {
+  const data = gridSong({ bpm: 120, bars: 32, build: true, drift: true });
+  const rand = mulberry32(99);
+  const times = Array.from({ length: 20 }, () => Math.round(rand() * (data.durationMs - 1000)) + 500).sort((a, b) => a - b);
+  const state = (trio) => ({ theta: [...trio.ensemble.theta], swell: [0, 1, 2].map(i => trio.ensemble.swell(i)),
+    buildUp: trio.ensemble._buildUp, grid: { ...trio.grid.beat }, conf: trio.grid.confidence,
+    broshi: { x: trio.broshi.renderX, hop: trio.broshi.hopY, sq: trio.broshi.squashY, swell: trio.broshi._swell,
+      bar: trio.broshi._lastBarPeriodMs, echo: trio.broshi._echoHopAnchorMs, surge: trio.broshi.surgeUntilMs, st: trio.broshi.state },
+    midio: trio.pose(), midasus: { ...trio.midasus.p } });
+  const live = trioFor(data);
+  let i = 0;
+  for (let t = 0; i < times.length; t += 1000 / 60) {
+    if (t >= times[i]) {
+      live.update(times[i]);
+      const cold = trioFor(data); cold.seek(times[i]);
+      assert.deepStrictEqual(state(cold), state(live), `@ ${times[i]}`);
+      i++;
+    } else live.update(t);
+  }
+});
+
+test('the tactus fold keeps the grid phase and only moves periods by octaves', () => {
+  assert.equal(tactusFactor(500), 1);
+  assert.equal(tactusFactor(245.99), 2, 'a double-time grid is danced at half speed');
+  assert.equal(tactusFactor(1000.02), .5, 'a half-time grid is danced at double speed');
+  assert.equal(tactusFactor(1000), 1);
+  const data = gridSong({ bpm: 244, bars: 32, confidence: .6 });
+  const g = new GridAnchor(transportFor(data));
+  g.update(10000);
+  assert.ok(Math.abs(g.periodMs - 2 * 60000 / 244) < 1e-9);
+  // The folded beat lands on the grid's even beats.
+  const snap = transportFor(data).snapshotAt(10000);
+  assert.equal(g.beat.beatIndex, Math.floor(snap.beatIndex / 2));
+});
+
+test('adopting the whole-song analysis rebuilds the Simulation, so the opening grid cannot go stale', () => {
+  const data = { opening: { analyzedMs: 30000 }, timeline: [] };
+  adoptFullAnalysis(data, { timeline: [{ tMs: 1 }], durationMs: 9e4 });
+  assert.equal(data.opening, undefined, 'the whole analysis clears the opening marker');
+  const main = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  const adopt = main.slice(main.indexOf('function adoptFullAnalysisLive('), main.indexOf('function seekSong('));
+  assert.match(adopt, /startTimeline\(data,/, 'adoption starts the timeline again (a new Simulation)');
+  const start = main.slice(main.indexOf('function startTimeline('), main.indexOf('function startTimeline(') + 12000);
+  assert.match(start, /sim = new Simulation\(conductor, paramBus, \{/);
+  assert.match(start, /analyzedThroughMs: timelineData\.opening \? timelineData\.opening\.analyzedMs : null/);
+  assert.match(start, /trioGroove: settings\.get\('trioGroove'\)/);
+});

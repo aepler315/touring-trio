@@ -65,6 +65,9 @@ export class Simulation {
     // Set while the song is playing on its opening analysis only: how far
     // the timeline actually reaches (OpeningAnalysis.js asOpening).
     analyzedThroughMs = null,
+    // 'groove' | 'reactive' (settingsRegistry trioGroove): whether the trio's
+    // shared beat clock locks to this.songBeat.
+    trioGroove = 'groove',
   } = {}) {
     this.conductor = conductor;
     this.paramBus = paramBus;
@@ -209,7 +212,10 @@ export class Simulation {
       durationMs: conductor.durationMs, bpm, barGrid: conductor.barGrid,
       beatMetadata: conductor.beatMetadata, energyCurves, paramBus, seed: songSeed,
       sections: this.biomes.sections, dropCues: (conductorCues?.liveCues || []).filter(c => c.kind === CueKind.DROP),
-      stageW: this.stageW, stageH: this.stageH, groundY: this.stageAnchor.groundY, ground: this.groundField }) : null;
+      stageW: this.stageW, stageH: this.stageH, groundY: this.stageAnchor.groundY, ground: this.groundField,
+      // One song clock for the whole show, and the end of an opening
+      // analysis, past which the grid is not trusted.
+      songBeat: this.songBeat, analyzedThroughMs: partialAnalysis ? analyzedThroughMs : null, trioGroove }) : null;
     this.biomes.skyVoyage = this.trio?.midasus.voyage ?? null;
   }
 
