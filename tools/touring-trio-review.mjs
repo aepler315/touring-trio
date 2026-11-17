@@ -2,10 +2,12 @@
 // operation and ownership evidence; export wall time is never delivered FPS.
 // node tools/touring-trio-review.mjs --out .smoke/review [--audio song.wav]
 //   [--before CHECKOUT --before-touring] [--browser chrome.exe]
+//   [--clip START:DURMS:FPS]... fixed-clock frame sequences (clip/<run>-<start>/NNNN.png + GIF)
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 import { snapshotSource, serveSnapshot, sha256 } from './lib/visual-evaluation-server.mjs';
 import { seedBrowserConstruction, installSeedReceiver } from './lib/landscape-browser.mjs';
 import { blankFrame } from './lib/visual-evaluation.mjs';
@@ -13,16 +15,35 @@ import { TOURING_RANGES } from '../src/world/TouringRangeCatalog.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const REVIEW_TIMES_MS = Object.freeze([8000, 64000, 180000, 340000, 500000]);
+export const MAX_CLIP_FRAMES = 600;
+
+/** `START:DURMS:FPS` -> a clip of fixed-clock frames at start + i*1000/fps. */
+export function parseClip(spec) {
+  const parts = String(spec).split(':');
+  if (parts.length !== 3 || parts.some(p => !/^\d+(\.\d+)?$/.test(p))) throw new Error(`clip must be START:DURMS:FPS, got ${spec}`);
+  const [startMs, durationMs, fps] = parts.map(Number);
+  if (!Number.isInteger(fps) || fps < 1 || fps > 60) throw new Error('clip fps must be an integer 1–60');
+  if (!(durationMs > 0)) throw new Error('clip duration must be positive');
+  const frames = Math.ceil(durationMs * fps / 1000 - 1e-9);
+  if (frames > MAX_CLIP_FRAMES) throw new Error(`clip has ${frames} frames; at most ${MAX_CLIP_FRAMES}`);
+  return { startMs, durationMs, fps, frames, times: Array.from({ length: frames }, (_, i) => startMs + i * 1000 / fps) };
+}
+
 const DEFAULT_AUDIO = 'C:/Users/aeple/midio-dual-summits/.smoke/dual-summits-after-final/classicPlus/review-audio/audio.wav';
 
 export function parseReviewArgs(argv) {
   if (argv.length === 1 && ['--help', '-h'].includes(argv[0])) return { help: true };
   const args = { source: root, audio: DEFAULT_AUDIO, times: [...REVIEW_TIMES_MS], width: 1280, height: 720,
-    grid: 'classicPlus', seed: 315, quality: 0, hardware: false, beforeTouring: false };
+    grid: 'classicPlus', seed: 315, quality: 0, hardware: false, beforeTouring: false, clips: [] };
   const keys = new Set(['out', 'source', 'before', 'audio', 'times', 'width', 'height', 'grid', 'seed', 'quality', 'browser']);
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--hardware-gpu') { args.hardware = true; continue; }
     if (argv[i] === '--before-touring') { args.beforeTouring = true; continue; }
+    if (argv[i] === '--clip') {
+      if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw new Error('missing value for --clip');
+      args.clips.push(parseClip(argv[++i]));
+      continue;
+    }
     const key = argv[i].slice(2);
     if (!argv[i].startsWith('--') || !keys.has(key)) throw new Error(`unknown argument ${argv[i]}`);
     if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw new Error(`missing value for ${argv[i]}`);
@@ -38,6 +59,7 @@ export function parseReviewArgs(argv) {
   for (const key of ['width', 'height']) if (!Number.isInteger(args[key]) || args[key] < 2 || args[key] % 2) throw new Error(`${key} must be an even positive integer`);
   if (!Number.isInteger(args.seed) || args.seed < 0 || args.seed > 0xffffffff) throw new Error('seed must be uint32');
   if (!Number.isInteger(args.quality) || args.quality < 0 || args.quality > 6) throw new Error('quality must be 0–6');
+  if (new Set(args.clips.map(c => c.startMs)).size !== args.clips.length) throw new Error('clips must start at distinct times');
   return args;
 }
 
@@ -89,6 +111,10 @@ export function reviewProblems(run) {
     }
   }
   for (const seek of run.seekChecks || []) if (!seek.equalPixels || !seek.equalState) problems.push(`nondeterministic cold seek at ${seek.timeMs} ms`);
+  for (const clip of run.clips || []) {
+    if (clip.blankFrames) problems.push(`${clip.blankFrames} blank clip frames from ${clip.startMs} ms`);
+    if (!clip.coldSeek?.equalPixels || !clip.coldSeek?.equalTime) problems.push(`clip frame differs from a cold-seek still at ${clip.coldSeek?.timeMs ?? clip.startMs} ms`);
+  }
   return problems;
 }
 
@@ -248,13 +274,70 @@ async function captureFrame(page, timeMs, args) {
   return frame;
 }
 
+/** One fixed-clock frame for a clip: the production export clock and draw,
+ * the same settle-and-redraw the stills use, and one PNG. No counters, no
+ * actor re-render: a clip is picture evidence, not an operation count. */
+async function clipFrame(page, timeMs) {
+  return page.evaluate(async (timeMs) => {
+    const smw = window.__SMW;
+    let clock = smw.renderExportFrame(timeMs);
+    if (await smw.rangeSettle?.({ timeoutMs: 120000 })) clock = smw.renderExportFrame(timeMs);
+    const canvas = document.querySelector('#stage');
+    const thumb = document.createElement('canvas'); thumb.width = 64; thumb.height = 36;
+    const ctx = thumb.getContext('2d', { willReadFrequently: true }); ctx.drawImage(canvas, 0, 0, 64, 36);
+    return { actualTimeMs: clock.timeMs, thumbnail: [...ctx.getImageData(0, 0, 64, 36).data],
+      pngData: canvas.toDataURL('image/png').split(',')[1] };
+  }, timeMs);
+}
+
+function writeGif(dir, fps, gifPath) {
+  const probe = spawnSync('ffmpeg', ['-hide_banner', '-version'], { encoding: 'utf8' });
+  if (probe.status !== 0) return { gif: null, gifNote: 'ffmpeg not on PATH; frames only' };
+  const result = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-framerate', String(fps), '-i', path.join(dir, '%04d.png'),
+    '-vf', 'scale=640:-2:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=4', '-loop', '0', gifPath], { encoding: 'utf8' });
+  return result.status === 0 ? { gif: path.basename(gifPath), gifNote: '640 px wide preview; the PNG frames are the evidence' }
+    : { gif: null, gifNote: `ffmpeg failed: ${(result.stderr || '').trim().slice(0, 300)}` };
+}
+
+async function captureClip(page, clip, args, out, mode) {
+  const name = `${mode}-${clip.startMs}`;
+  const rel = `clip/${name}`;
+  const dir = path.join(out, 'clip', name);
+  await fs.mkdir(dir, { recursive: true });
+  // A clip starts from a fresh export (the same reset every still uses), so
+  // its frames follow continuous play from 0 rather than a previous capture.
+  await armExport(page, args);
+  const frames = [];
+  let blankFrames = 0;
+  for (let i = 0; i < clip.times.length; i++) {
+    const frame = await clipFrame(page, clip.times[i]);
+    const bytes = Buffer.from(frame.pngData, 'base64');
+    if (blankFrame(frame.thumbnail)) blankFrames++;
+    const file = `${String(i).padStart(4, '0')}.png`;
+    await fs.writeFile(path.join(dir, file), bytes);
+    frames.push({ i, timeMs: clip.times[i], actualTimeMs: frame.actualTimeMs, sha256: sha256(bytes), png: `${rel}/${file}` });
+  }
+  // Clip frame t must equal the cold-seek still at t: re-arm and draw the
+  // middle frame's instant directly.
+  const probe = frames[Math.floor(frames.length / 2)];
+  await armExport(page, args);
+  const cold = await clipFrame(page, probe.timeMs);
+  const coldSha = sha256(Buffer.from(cold.pngData, 'base64'));
+  const coldSeek = { timeMs: probe.timeMs, frame: probe.i, clipActualTimeMs: probe.actualTimeMs, coldActualTimeMs: cold.actualTimeMs,
+    equalTime: cold.actualTimeMs === probe.actualTimeMs, equalPixels: coldSha === probe.sha256, clipSha256: probe.sha256, coldSha256: coldSha };
+  const gif = writeGif(dir, clip.fps, path.join(out, 'clip', `${name}.gif`));
+  console.log(`${mode} clip ${clip.startMs} ms: ${frames.length} frames, cold-seek ${coldSeek.equalPixels && coldSeek.equalTime ? 'equal' : 'DIFFERENT'}`);
+  return { startMs: clip.startMs, durationMs: clip.durationMs, fps: clip.fps, dir: rel, frames, blankFrames, coldSeek,
+    gif: gif.gif ? `clip/${gif.gif}` : null, gifNote: gif.gifNote };
+}
+
 async function reviewSource(browser, source, mode, args, out, installCounters) {
   const snapshot = await snapshotSource(source);
   const server = await serveSnapshot(snapshot);
   const run = { mode, source: path.resolve(source), sourceDigest: snapshot.digest,
     requireFullResolutionRidge: mode === 'target',
     sceneMode: mode === 'target' || args.beforeTouring ? 'touring' : 'engineering-landscape',
-    terrainRequests: [], skylineRequests: [], externalRequests: [], errors: [], frames: [], seekChecks: [],
+    terrainRequests: [], skylineRequests: [], externalRequests: [], errors: [], frames: [], seekChecks: [], clips: [],
     scope: 'Fixed export clock; operation counts and accounted graphics bytes. Redraw wall times include host rasterization and are not live FPS or GPU timings.' };
   let context;
   try {
@@ -325,6 +408,10 @@ async function reviewSource(browser, source, mode, args, out, installCounters) {
       run.seekChecks.push({ timeMs, equalPixels: attempts[0].sha256 === attempts[1].sha256,
         equalState: JSON.stringify(attempts[0].state) === JSON.stringify(attempts[1].state), attempts });
     }
+    for (const clip of modern ? args.clips : []) {
+      run.clips.push(await captureClip(page, clip, args, out, mode));
+      await fs.writeFile(path.join(out, `${mode}.json`), JSON.stringify(run, null, 2));
+    }
     run.terrainRequests = [...new Set(run.terrainRequests)];
     run.skylineRequests = [...new Set(run.skylineRequests)];
     run.problems = reviewProblems(run); run.status = run.problems.length ? 'failed' : 'passed';
@@ -340,7 +427,7 @@ async function reviewSource(browser, source, mode, args, out, installCounters) {
 export async function main(argv = process.argv.slice(2)) {
   const args = parseReviewArgs(argv);
   if (args.help) {
-    console.log('Usage: node tools/touring-trio-review.mjs --out NEW_DIR [--source CHECKOUT] [--before CHECKOUT --before-touring] [--audio WAV] [--times 8000,64000,180000,340000,500000] [--width 1280 --height 720] [--grid classicPlus] [--quality 0] [--seed 315] [--browser FILE] [--hardware-gpu]');
+    console.log('Usage: node tools/touring-trio-review.mjs --out NEW_DIR [--source CHECKOUT] [--before CHECKOUT --before-touring] [--audio WAV] [--times 8000,64000,180000,340000,500000] [--width 1280 --height 720] [--grid classicPlus] [--quality 0] [--seed 315] [--clip START:DURMS:FPS]... [--browser FILE] [--hardware-gpu]');
     return;
   }
   const out = path.resolve(args.out);
@@ -366,7 +453,8 @@ export async function main(argv = process.argv.slice(2)) {
     await browser?.close();
     await fs.writeFile(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
     const figures = report.runs.flatMap(run => run.frames.map(frame => `<figure><figcaption>${run.mode} · ${(frame.timeMs / 1000).toFixed(0)} s</figcaption><img src="${frame.png}"></figure>`
-      + (frame.actorPng ? `<figure><figcaption>Ground-pass actor reference · ${(frame.timeMs / 1000).toFixed(0)} s</figcaption><img src="${frame.actorPng}"></figure>` : ''))).join('');
+      + (frame.actorPng ? `<figure><figcaption>Ground-pass actor reference · ${(frame.timeMs / 1000).toFixed(0)} s</figcaption><img src="${frame.actorPng}"></figure>` : ''))).join('')
+      + report.runs.flatMap(run => (run.clips || []).filter(clip => clip.gif).map(clip => `<figure><figcaption>${run.mode} clip · ${(clip.startMs / 1000).toFixed(0)} s, ${clip.durationMs / 1000} s at ${clip.fps} fps</figcaption><img src="${clip.gif}"></figure>`)).join('');
     await fs.writeFile(path.join(out, 'index.html'), '<!doctype html><meta charset="utf-8"><title>Touring Trio review</title><style>body{margin:24px;background:#10212b;color:#e6f3f5;font:16px system-ui}figure{display:inline-block;margin:12px}img{width:640px;max-width:90vw}figcaption{padding:8px}</style><h1>Touring Trio fixed-clock review</h1><p>Muted real audio. Fixed-clock images and operation counts; these are not live FPS measurements.</p>' + figures);
   }
   console.log(`Review ${report.status}: ${path.join(out, 'report.json')}`);
