@@ -309,7 +309,8 @@ export class JumpController {
    *   `noHalftime` skips the >170 bpm ghosting (the grammar already chose
    *   this kick), `minLandGapMs` lands on the first kick at least that far
    *   ahead instead of LANDING_MIN_GAP_MS (a full jump flies over a closer
-   *   kick), `quantizeVel` takes the height from quantizeJumpVel(vel).
+   *   kick), `landAtMs` lands on exactly that kick (the grammar chose it),
+   *   `quantizeVel` takes the height from quantizeJumpVel(vel).
    *   Omitted, every kick behaves exactly as before.
    */
   onKick(evt, opts = null) {
@@ -336,9 +337,12 @@ export class JumpController {
 
   /** Player-driven mode: kicks no longer launch jumps, but the inter-kick
    * EMA must keep flowing — it drives jump duration, the combo grace/break
-   * windows, and the ensemble/strut timing. This is onKick minus the launch. */
-  noteKickTiming(tMs) {
+   * windows, and the ensemble/strut timing. This is onKick minus the launch.
+   * `countKick` (the trio's jump grammar) also counts it toward the halftime
+   * parity, as onKick would have. */
+  noteKickTiming(tMs, countKick = false) {
     this._updateBeatPeriod(tMs);
+    if (countKick) this.kickCount++;
   }
 
   /** Forget the last kick so the next one sets no interval. Called after a
@@ -422,7 +426,7 @@ export class JumpController {
     this.lastKickMs = nowMs;
   }
 
-  _launchOrRetarget(evt, nowMs, { forceTakeoff = false, minLandGapMs = LANDING_MIN_GAP_MS, quantizeVel = false } = {}) {
+  _launchOrRetarget(evt, nowMs, { forceTakeoff = false, minLandGapMs = LANDING_MIN_GAP_MS, quantizeVel = false, landAtMs = null } = {}) {
     const H = this.hBase * (0.6 + 0.8 * (quantizeVel ? quantizeJumpVel(evt.vel) : evt.vel)) * this.P.live.jumpHeight;
     // Land ON the next audible kick when one falls in range (searched
     // fresh from the cursor _advanceKickCursor just placed at THIS kick's
@@ -452,7 +456,7 @@ export class JumpController {
     }
 
     if (this.state === 'GROUND') {
-      const nextKickMs = nextLandingKickMs(this._kickTimes, nowMs, this._kickIdx + 1, minLandGapMs);
+      const nextKickMs = landAtMs ?? nextLandingKickMs(this._kickTimes, nowMs, this._kickIdx + 1, minLandGapMs);
       const D = scheduledJumpD(nowMs, nextKickMs, this.beatPeriodMs, this._anchor);
       this.lastLaunchVel = evt.vel;
       this._launch(nowMs, H * shortHopHeightMul(D), D);
@@ -464,7 +468,7 @@ export class JumpController {
       const r = (u - A - B) / GAMMA;
       if (r < 0.3 && !this.compress && canRetarget(nowMs, this.jumpStartMs, this.D)) {
         const retargetLaunchMs = nowMs + RETARGET_FALL_MS;
-        const nextKickMs = nextLandingKickMs(this._kickTimes, retargetLaunchMs, this._kickIdx + 1, minLandGapMs);
+        const nextKickMs = landAtMs ?? nextLandingKickMs(this._kickTimes, retargetLaunchMs, this._kickIdx + 1, minLandGapMs);
         const D = scheduledJumpD(retargetLaunchMs, nextKickMs, this.beatPeriodMs, this._anchor);
         this.compress = { startMs: nowMs, fromY: this.y, dur: RETARGET_FALL_MS };
         this._pendingLaunch = { H: H * shortHopHeightMul(D), D, vel: evt.vel };

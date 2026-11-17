@@ -3,7 +3,7 @@ import { Lane } from '../core/Casting.js';
 import { Midio } from './Midio.js';
 import { Broshi } from './Broshi.js';
 import { Midasus } from './Midasus.js';
-import { JumpController, D_MIN, D_MAX } from './JumpController.js';
+import { JumpController, D_MAX } from './JumpController.js';
 import { MidioPerformer } from './MidioPerformer.js';
 import { EnsembleDirector } from './EnsembleDirector.js';
 import { CalmDirector } from './CalmDirector.js';
@@ -31,10 +31,6 @@ const ATLAS_DETONATE_LEAD_MS = 4000;
 // from 0 by seek): it never moves more than SWELL_GATE_SLEW_PER_S per second.
 const SWELL_CONFIDENCE_RAMP = 0.15;
 const SWELL_GATE_SLEW_PER_S = 1;
-// A grammar take-off (GrooveMap LAUNCH): the grammar already chose this kick
-// (no halftime ghosting), the jump flies over any kick closer than D_MIN to
-// land on the one GrooveMap scheduled, and its height takes the velocity tier.
-const GRAMMAR_LAUNCH = Object.freeze({ noHalftime: true, minLandGapMs: D_MIN, quantizeVel: true });
 
 export class TrioPerformance {
   constructor({ timeline = [], durationMs = 0, bpm = 120, barGrid = [], beatMetadata = null,
@@ -77,7 +73,15 @@ export class TrioPerformance {
     const groove = this.grid ? new GrooveMap({ kicks: this.kicks, timeline, transport: this.songBeat,
       analyzedThroughMs: this.analyzedThroughMs, energyCurves, downbeatConfidence: beatMetadata?.downbeatConfidence }) : null;
     this.groove = groove && groove.grammarKicks > 0 ? groove : null;
-    this._grooveCtx = { launchGrammar: false, trickOk: false, heatOpen: false,
+    // A grammar take-off (GrooveMap LAUNCH): the grammar already chose this
+    // kick (no halftime ghosting), the jump lands on exactly the kick
+    // GrooveMap scheduled (landAtMs, set per take-off on this reused object),
+    // and its height takes the velocity tier.
+    this._launchOpts = { noHalftime: true, quantizeVel: true, landAtMs: 0 };
+    // launchSeq counts grammar take-offs dispatched since the song's origin:
+    // the performer applies trickOk / heatOpen to the take-off that bears
+    // that number only, never to a later re-launch inside the same flight.
+    this._grooveCtx = { launchGrammar: false, trickOk: false, heatOpen: false, launchSeq: 0,
       nextLaunchMs: Infinity, coilMs: 0, nextStompMs: Infinity, nextStompAmp: 0 };
     this.particleMul = particleMul;
     // The ground the world draws. Sharing it is what keeps the cast standing
@@ -110,7 +114,7 @@ export class TrioPerformance {
     this._swellGate = 0;
     this._launchCursor = 0; this._stompCursor = 0;
     const g = this._grooveCtx;
-    g.launchGrammar = g.trickOk = g.heatOpen = false;
+    g.launchGrammar = g.trickOk = g.heatOpen = false; g.launchSeq = 0;
     g.nextLaunchMs = g.nextStompMs = Infinity; g.coilMs = g.nextStompAmp = 0;
     this._sectionCursor = 0; this._dropCursor = 0;
     this.ground = this.sharedGround || new TouringGroundField(this.midio.groundY, { conductor: this.conductor, durationMs: this.song.durationMs, songSeed: this.seed });
@@ -180,21 +184,27 @@ export class TrioPerformance {
           this.jump.onKick(event);
           this._grooveCtx.launchGrammar = false;
         } else if (role === KickRole.LAUNCH) {
-          this.jump.onKick(event, GRAMMAR_LAUNCH);
+          this._launchOpts.landAtMs = this.groove.times[this.groove.landIdx[index]];
+          this.jump.onKick(event, this._launchOpts);
           const g = this._grooveCtx;
           g.launchGrammar = true; g.trickOk = this.groove.trickOk[index] === 1; g.heatOpen = this.groove.heatOpen[index] === 1;
+          g.launchSeq++;
         } else {
           // Grounded (STOMP), landing (LAND) or flown over (AIR): the beat
           // period still learns from every kick, and the landing itself was
-          // scheduled onto this kick at take-off.
-          this.jump.noteKickTiming(event.tMs);
+          // scheduled onto this kick at take-off. The kick is counted, so a
+          // later LEGACY stretch ghosts with today's halftime parity.
+          this.jump.noteKickTiming(event.tMs, true);
           if (role === KickRole.STOMP && notify) this.performer.onStomp(event.tMs, this.groove.stompAmp[index]);
         }
         this.hype.onKick(event.vel);
         if (notify) { this.performer.onKick(event.tMs); this.midasus.voyage.onKick(event.vel); }
       } else {
         this.jump.update(event.tMs);
+        // No air jump inside a grammar flight: it would move the landing off
+        // the strong-beat kick GrooveMap scheduled.
         if (this.jump.airborne && this.jump.y < 220 && event.tMs - this.lastAirJumpMs > 8000
+          && !(this.groove && this._grooveCtx.launchGrammar)
           && !this._airJumpMayCrossLaunch(event.tMs)
           && this.jump.airJump(event, .4)) this.lastAirJumpMs = event.tMs;
       }

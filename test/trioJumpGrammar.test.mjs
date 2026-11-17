@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TrioPerformance } from '../src/sim/TrioPerformance.js';
-import { GrooveMap, KickRole, metricWeight, TRICK_MIN_GAP_MS } from '../src/sim/GrooveMap.js';
+import { GrooveMap, KickRole, metricWeight, TRICK_MIN_GAP_MS, TRICK_PHRASE_BARS, HEAT_BAR_PERIOD, HEAT_OPEN_BARS } from '../src/sim/GrooveMap.js';
 import { JumpController, quantizeJumpVel, H_BASE, D_MIN } from '../src/sim/JumpController.js';
 import { HypeDirector } from '../src/sim/HypeDirector.js';
 import { MidioPerformer } from '../src/sim/MidioPerformer.js';
@@ -241,7 +241,7 @@ test('he coils into each take-off, deepest at the kick, and stomps deeper on the
   const launch = g.launchTimes[6];
   const coil = g.coilMs[6];
   assert.equal(coil, 120, 'min(120, period/4)');
-  let prev = 1;
+  let prev = Infinity;
   for (let t = launch - coil + STEP; t < launch - 1e-6; t += STEP) {
     trio.seek(t);
     assert.equal(trio.jump.airborne, false);
@@ -330,5 +330,296 @@ test('GrooveMap is built once from immutable data and scores the accent at the l
   const atLaunch = new GrooveMap({ kicks: trio.kicks, timeline: song.timeline, transport: trio.songBeat,
     energyCurves: song.energyCurves, downbeatConfidence: song.beatMetadata.downbeatConfidence, accentAt: 'launch' });
   for (let i = 0; i < atLaunch.role.length; i++) if (atLaunch.role[i] === KickRole.LAUNCH) assert.ok([0, 2].includes(atLaunch.pos[i]), 'literal reading: take off on the 1 and 3');
-  for (let i = 0; i < map.role.length; i++) if (map.role[i] === KickRole.LAUNCH) assert.ok([1, 3].includes(map.pos[i]), 'shipped: take off on the 2 and 4, land on the 1 and 3');
+  for (let i = 0; i < map.role.length; i++) {
+    if (map.role[i] !== KickRole.LAUNCH) continue;
+    assert.ok([0, 2].includes(map.pos[map.landIdx[i]]), 'shipped: land on the 1 and 3');
+  }
+});
+
+// ---- M2 fix pass ----
+
+/** gridSong plus loud lead notes on Midio's lane at pseudo-random times
+ * (the M2 review's fixture: air jumps used to roll extra tricks and move
+ * grammar landings off their kicks). */
+function leadSong(o, seed) {
+  const d = gridSong(o);
+  const rand = mulberry32(seed);
+  for (let t = 300; t < d.durationMs; t += 200 + rand() * 900) d.timeline.push({ tMs: t, durMs: 150, pitch: 72, vel: .9, role: 'MELODY', lane: Lane.MIDIO, src: 'audio', pitchConfidence: .9 });
+  d.timeline.sort((a, b) => a.tMs - b.tMs);
+  return trioSongInputs(d);
+}
+
+const HEAT_TRICKS = new Set(['corkscrew', 'tuckpop', 'helicopter', 'doubleflip']);
+
+test('lead notes: tricks only on the grammar trick take-offs, landings on the scheduled kick', () => {
+  for (const [name, o, seed] of [['174', { bpm: 174, bars: 64 }, 3], ['waltz', { bpm: 150, numerator: 3, kicks: 'waltz', bars: 64 }, 5], ['120', { bpm: 120, bars: 64 }, 7]]) {
+    const song = leadSong(o, seed);
+    const trio = trioFor(song);
+    const g = trio.groove;
+    assert.ok(trio.leads.length > 40, `${name}: lead notes`);
+    const trickLaunch = new Map(), landAt = new Map();
+    for (let i = 0; i < g.role.length; i++) {
+      if (g.role[i] !== KickRole.LAUNCH) continue;
+      landAt.set(g.times[i], g.times[g.landIdx[i]]);
+      if (g.trickOk[i]) trickLaunch.set(g.times[i], g.heatOpen[i] === 1);
+    }
+    const starts = [];
+    let last = null, flight = null, airJumpsInGrammarFlight = 0;
+    for (let k = 1; k * STEP <= song.durationMs; k++) {
+      const t = k * STEP;
+      trio.update(t);
+      const j = trio.jump, tr = trio.performer.trick;
+      if (j.airborne && landAt.has(j.jumpStartMs)) flight = { start: j.jumpStartMs, land: landAt.get(j.jumpStartMs) };
+      if (j.pendingAirJump && trio._grooveCtx.launchGrammar) airJumpsInGrammarFlight++;
+      if (j.pendingLanding && flight) {
+        assert.ok(Math.abs(t - flight.land) <= STEP + 1e-6, `${name}: the jump from ${flight.start} lands at ${t.toFixed(1)}, scheduled ${flight.land}`);
+        flight = null;
+      }
+      if (tr && tr !== last) starts.push({ t, start: tr.jumpStartMs, type: tr.type });
+      last = tr;
+    }
+    assert.equal(airJumpsInGrammarFlight, 0, `${name}: no air jump inside a grammar flight`);
+    assert.equal(starts.length, trickLaunch.size, `${name}: one trick per trick take-off`);
+    for (const s of starts) {
+      assert.ok(trickLaunch.has(s.start), `${name}: the trick at ${s.t.toFixed(0)} belongs to a trick take-off`);
+      if (HEAT_TRICKS.has(s.type)) assert.equal(trickLaunch.get(s.start), true, `${name}: ${s.type} only with the heat pools open`);
+    }
+    for (let k = 1; k < starts.length; k++) assert.ok(starts[k].t - starts[k - 1].t >= TRICK_MIN_GAP_MS - 2 * STEP, `${name}: trick gap ${starts[k].t - starts[k - 1].t}`);
+  }
+});
+
+test('tricks open at phrase starts, the heat pools at 8-bar phrase starts', () => {
+  let heat = 0, cold = 0;
+  for (const [name, song] of Object.entries(songs)) {
+    const g = trioFor(song).groove;
+    for (let i = 0; i < g.role.length; i++) {
+      if (!g.trickOk[i]) { assert.equal(g.heatOpen[i], 0); continue; }
+      const bar = g.bar[g.landIdx[i]];
+      assert.ok(((bar % TRICK_PHRASE_BARS) + TRICK_PHRASE_BARS) % TRICK_PHRASE_BARS < 2, `${name}: trick landing in bar ${bar} of its phrase`);
+      const open = ((bar % HEAT_BAR_PERIOD) + HEAT_BAR_PERIOD) % HEAT_BAR_PERIOD < HEAT_OPEN_BARS;
+      assert.equal(g.heatOpen[i], open ? 1 : 0, `${name}: heat pools at bar ${bar}`);
+      if (open) heat++; else cold++;
+    }
+  }
+  assert.ok(heat > 0 && cold > 0, `both pools are exercised (${heat} open, ${cold} closed)`);
+  // In the performer: a trick drawn from the hot or fire pool only on an open take-off.
+  const song = songs['four-120'];
+  const trio = trioFor(song);
+  const g = trio.groove;
+  const open = new Map();
+  for (let i = 0; i < g.role.length; i++) if (g.trickOk[i]) open.set(g.times[i], g.heatOpen[i] === 1);
+  let last = null, seen = 0;
+  for (let k = 1; k * STEP <= song.durationMs; k++) {
+    trio.update(k * STEP);
+    const tr = trio.performer.trick;
+    if (tr && tr !== last) { seen++; if (HEAT_TRICKS.has(tr.type)) assert.equal(open.get(tr.jumpStartMs), true, `${tr.type} at ${tr.jumpStartMs}`); }
+    last = tr;
+  }
+  assert.ok(seen > 2);
+});
+
+test('a non-launch kick still counts toward the halftime parity', () => {
+  const song = songs['four-120'];
+  const trio = trioFor(song);
+  for (let k = 1; k * STEP <= song.durationMs + STEP; k++) trio.update(k * STEP);
+  assert.equal(trio.jump.kickCount, trio.kicks.length, 'every kick counted, launch or not');
+});
+
+test('a loud downbeat 230 ms after a weak kick is still a landing', () => {
+  // Kicks on 1, 2, 3 and a soft off-grid kick 230 ms before the next 1.
+  // The first kick D_MIN ahead of any kick is never the downbeat; the
+  // strongest kick in reach is.
+  const data = gridSong({ bpm: 120, bars: 32 });
+  data.timeline = data.timeline.filter(e => !(e.kick && Math.round(e.tMs / 500) % 4 === 3));
+  for (let b = 1; b * 2000 < data.durationMs; b++) data.timeline.push({ tMs: b * 2000 - 230, durMs: 60, pitch: 36, vel: .3, role: 'RHYTHM', kick: true, src: 'audio' });
+  data.timeline.sort((a, b) => a.tMs - b.tMs);
+  const song = trioSongInputs(data);
+  const g = trioFor(song).groove;
+  let downbeats = 0, landed = 0, soft = 0;
+  for (let i = 0; i < g.role.length; i++) {
+    if (g.times[i] % 2000 === 0 && g.times[i] > 4000 && g.times[i] < song.durationMs - 4000) { downbeats++; if (g.role[i] === KickRole.LAND) landed++; }
+    if (Math.round(g.times[i]) % 2000 === 1770) {
+      // the soft kick is off the grid: its accent carries the .6 penalty
+      soft++;
+      let loud = 0;
+      for (let j = 0; j < g.role.length; j++) if (Math.abs(g.times[j] - g.times[i]) <= 1000) loud = Math.max(loud, g.vel[j]);
+      const want = quantizeJumpVel(Math.max(g.vel[i], .8 * loud)) * metricWeight(g.pos[i], 4, .8) * .6;
+      assert.ok(Math.abs(g.accent[i] - want) < 1e-12, `off-grid accent at ${g.times[i]}`);
+    }
+  }
+  assert.ok(downbeats > 20 && soft > 20);
+  assert.ok(landed >= downbeats * .8, `${landed} of ${downbeats} downbeats landed`);
+  const { landings, trio } = play(song);
+  for (const t of landings) assert.ok(Math.min(...trio.kicks.map(k => Math.abs(k.tMs - t))) <= STEP + 1e-6);
+});
+
+/** gridSong at 120 bpm whose analysis bar starts `off` beats late, with the
+ * bass louder on the true 1 and 3 (or flat). */
+function shiftedBar({ off, dc, accentBass }) {
+  const d = gridSong({ bpm: 120, bars: 32 });
+  d.downbeatConfidence = dc;
+  if (accentBass) for (const e of d.timeline) if (e.role === 'BASS') e.vel = [.9, .45, .75, .45][Math.round((e.tMs - 12) / 500) % 4];
+  d.barGrid = d.barGrid.map(b => ({ ...b, ms: b.ms + off * 500, tick: b.tick + off }));
+  d.firstBarMs = off * 500;
+  return trioSongInputs(d);
+}
+
+test('an analysis bar one beat off at low downbeatConfidence: the bass finds the true 1', () => {
+  const landings = (g) => {
+    const L = [0, 0, 0, 0];
+    for (let i = 0; i < g.role.length; i++) if (g.role[i] === KickRole.LAUNCH) L[Math.round(g.times[g.landIdx[i]] / 500) % 4]++;
+    return L;
+  };
+  for (const off of [1, 3]) {
+    const g = trioFor(shiftedBar({ off, dc: .2, accentBass: true })).groove;
+    assert.equal(g.rotation, (4 - off) % 4, `off ${off}: rotation`);
+    const L = landings(g);
+    assert.ok(L[0] + L[2] > 0 && L[1] + L[3] === 0, `off ${off}: landings by true beat ${L}`);
+    assert.ok(L[0] > L[2], 'the downbeat over the 3');
+    assert.equal(g.pos[g.times.indexOf(0)], 0, 'the true 1 is pos 0');
+  }
+  // No evidence (flat bass) or a confident analysis: the analysis bar stands.
+  const flat = trioFor(shiftedBar({ off: 1, dc: .2, accentBass: false })).groove;
+  assert.equal(flat.rotation, 0);
+  assert.equal(flat.pos[flat.times.indexOf(0)], 3, 'the analysis bar, one beat off');
+  assert.equal(trioFor(shiftedBar({ off: 1, dc: .8, accentBass: true })).groove.rotation, 0);
+});
+
+test('intensity sets the density: a grounded kick between jumps at moderate intensity, two jumps a bar when hot', () => {
+  const song = songs['four-120'];
+  const g = trioFor(song).groove;
+  // Moderate (fixture I_bar about .6): every bar has a stomp.
+  const bars = new Map();
+  for (let i = 0; i < g.role.length; i++) {
+    const b = g.bar[i];
+    if (!bars.has(b)) bars.set(b, 0);
+    if (g.role[i] === KickRole.STOMP) bars.set(b, bars.get(b) + 1);
+  }
+  const last = Math.max(...bars.keys());
+  const full = [...bars.entries()].filter(([b]) => b > 0 && b < last);
+  assert.ok(full.length > 20);
+  for (const [b, stomps] of full) assert.ok(stomps >= 1, `bar ${b}: ${stomps} stomps`);
+  // Hot (I_bar 1): the same grid jumps twice a bar, landing on the 1 and the 3.
+  const energyCurves = Object.create(song.energyCurves);
+  energyCurves.globalEnergyNorm = () => 1;
+  const hot = { ...song, energyCurves };
+  const h = trioFor(hot).groove;
+  assert.ok(h.launches > 1.6 * g.launches, `hot ${h.launches} vs moderate ${g.launches} launches`);
+  for (let i = 0; i < h.role.length; i++) if (h.role[i] === KickRole.LAUNCH) assert.ok([0, 2].includes(h.pos[h.landIdx[i]]));
+  // The deepest squash of each bar falls on its 1.
+  const trio = trioFor(song);
+  const depth = new Map();
+  for (let k = 1; k * STEP <= song.durationMs; k++) {
+    const t = k * STEP;
+    trio.update(t);
+    const beat = Math.round(t / 500), d = t - beat * 500;
+    if (d < 0 || d > 200 || t < 4000) continue;
+    depth.set(beat, Math.min(depth.get(beat) ?? 1, trio.midio.scaleY));
+  }
+  let bars2 = 0, deepest = 0;
+  for (let bar = 2; bar * 4 + 3 < song.durationMs / 500 - 2; bar++) {
+    const d = [0, 1, 2, 3].map(p => depth.get(bar * 4 + p) ?? 1);
+    bars2++;
+    if (d[0] < Math.min(d[1], d[2], d[3])) deepest++;
+  }
+  assert.ok(deepest >= bars2 * .9, `the 1 is the deepest squash in ${deepest} of ${bars2} bars`);
+});
+
+test('kicks a steady fraction of a beat off the grid still launch; far off, today\'s kicks run', () => {
+  for (const f of [0, .08, .13, .15, .2, .25, .3, .5]) {
+    const d = gridSong({ bpm: 120, bars: 24 });
+    for (const e of d.timeline) if (e.kick) e.tMs += f * 500;
+    d.timeline.sort((a, b) => a.tMs - b.tMs);
+    const song = trioSongInputs(d);
+    const trio = trioFor(song);
+    const m = scoreTrioSync({ TrioPerformance, song }).characters.midio;
+    if (f <= .25) {
+      assert.ok(trio.groove && trio.groove.launches > 15, `offset ${f}: ${trio.groove?.launches} launches`);
+      assert.ok(Math.abs(trio.groove.phaseShift - f) < 1e-9, `offset ${f}: re-centred`);
+      assert.ok(m.jumpsPerMin > 20, `offset ${f}: ${m.jumpsPerMin.toFixed(1)} jumps/min`);
+    } else {
+      // Syncopated against the grid: every kick is today's (no map at all).
+      assert.equal(trio.groove, null, `offset ${f}: no grammar`);
+      const r = scoreTrioSync({ TrioPerformance, song, trioOptions: { trioGroove: 'reactive' } }).characters.midio;
+      assert.equal(m.jumpsPerMin, r.jumpsPerMin);
+    }
+  }
+});
+
+test('the bar-loudness floor: a soft kick inside a loud bar keeps a loud accent', () => {
+  const data = gridSong({ bpm: 120, bars: 32 });
+  const scatter = [1, .25, .9, .3, .2, 1, .35, .95];
+  let k = 0;
+  for (const e of data.timeline) if (e.kick) e.vel = scatter[k++ % scatter.length];
+  const song = trioSongInputs(data);
+  const g = trioFor(song).groove;
+  let soft = 0;
+  for (let i = 0; i < g.role.length; i++) {
+    if (g.pos[i] < 0) continue;
+    let loud = 0;
+    for (let j = 0; j < g.role.length; j++) if (Math.abs(g.times[j] - g.times[i]) <= 1000) loud = Math.max(loud, g.vel[j]);
+    const want = quantizeJumpVel(Math.max(g.vel[i], .8 * loud)) * metricWeight(g.pos[i], 4, .8);
+    assert.ok(Math.abs(g.accent[i] - want) < 1e-12, `accent at ${g.times[i]}`);
+    if (g.vel[i] < .4 && g.pos[i] === 0) soft++;
+  }
+  assert.ok(soft > 5, 'soft downbeats exist');
+  // ... so the landings stay on the strong beats, not where the loud kicks happen to fall.
+  for (let i = 0; i < g.role.length; i++) if (g.role[i] === KickRole.LAUNCH) assert.ok([0, 2].includes(g.pos[g.landIdx[i]]));
+});
+
+test('a grammar take-off takes its height from the velocity tier; a stomp pre-dips; the coil leans back', () => {
+  const song = songs['four-120'];
+  const trio = trioFor(song);
+  const g = trio.groove;
+  let checked = 0, lastStart = null;
+  for (let k = 1; k * STEP <= 30000; k++) {
+    trio.update(k * STEP);
+    const j = trio.jump;
+    if (j.airborne && j.jumpStartMs !== lastStart && g.launchTimes.includes(j.jumpStartMs)) {
+      const i = g.times.indexOf(j.jumpStartMs);
+      assert.equal(j.H, H_BASE * (0.6 + 0.8 * quantizeJumpVel(trio.kicks[i].vel)), `height at ${j.jumpStartMs}`);
+      checked++;
+    }
+    lastStart = j.airborne ? j.jumpStartMs : null;
+  }
+  assert.ok(checked > 5);
+  // The performer alone (no strut: beatPeriodMs 0), grounded.
+  const pose = (ctx, nowMs = 1000) => {
+    const p = new MidioPerformer(1);
+    const midio = { leanDeg: 0, scaleX: 1, scaleY: 1, y: 0 };
+    const jump = { airborne: false, jumpStartMs: 0, beatPeriodMs: 0, lastLaunchVel: .5, D: 500 };
+    p.update(nowMs, STEP / 1000, midio, jump, { displayM: 1 }, 0, null, null,
+      { launchGrammar: false, trickOk: false, heatOpen: false, launchSeq: 0, nextLaunchMs: Infinity, coilMs: 0, nextStompMs: Infinity, nextStompAmp: 0, ...ctx });
+    return midio;
+  };
+  const rest = pose({});
+  assert.deepEqual([rest.scaleX, rest.scaleY, rest.leanDeg], [1, 1, 0]);
+  const dip = pose({ nextStompMs: 1020, nextStompAmp: .12 });
+  assert.ok(Math.abs(dip.scaleY - (1 - .06 * .25)) < 1e-12, `pre-dip 20 ms before a stomp (${dip.scaleY})`);
+  const shallow = pose({ nextStompMs: 1020, nextStompAmp: .036 });
+  assert.ok(Math.abs(shallow.scaleY - (1 - .036 * .25)) < 1e-12, 'never deeper than the stomp itself');
+  const coil = pose({ nextLaunchMs: 1030, coilMs: 120 });
+  const k2 = (1 - 30 / 120) ** 2;
+  assert.ok(Math.abs(coil.leanDeg - (-4 * k2)) < 1e-12, `coil lean (${coil.leanDeg})`);
+  assert.ok(Math.abs(coil.scaleY - (1 - .1 * k2)) < 1e-12 && Math.abs(coil.scaleX - (1 + .06 * k2)) < 1e-12);
+});
+
+test('a re-launch inside a grammar flight keeps that take-off\'s trick decision', () => {
+  const run = (relaunchTrickOk) => {
+    const p = new MidioPerformer(3);
+    const midio = () => ({ leanDeg: 0, scaleX: 1, scaleY: 1, y: 50 });
+    const jump = { airborne: true, jumpStartMs: 1000, beatPeriodMs: 500, lastLaunchVel: .9, D: 1000 };
+    const ctx = { launchGrammar: true, trickOk: true, heatOpen: false, launchSeq: 1, nextLaunchMs: Infinity, coilMs: 0, nextStompMs: Infinity, nextStompAmp: 0 };
+    p.update(1000, STEP / 1000, midio(), jump, { displayM: 1 }, 0, null, null, ctx);
+    const first = p.trick;
+    // An air jump (or a retarget) moves jumpStartMs; the grammar dispatched no new take-off.
+    jump.jumpStartMs = 1300; ctx.trickOk = relaunchTrickOk;
+    p.update(1400, STEP / 1000, midio(), jump, { displayM: 1 }, 0, null, null, ctx);
+    return { first, after: p.trick };
+  };
+  const a = run(true);
+  assert.ok(a.first, 'the grammar trick take-off tricks');
+  assert.equal(a.after, a.first, 'no re-roll on a re-launch, even with trickOk still set');
+  const b = run(false);
+  assert.equal(b.after, b.first, 'and no cut mid-trick either');
 });

@@ -74,6 +74,7 @@ export class MidioPerformer {
   constructor(seed = 4242) {
     this.rand = mulberry32(seed);
     this._lastTrickType = null;
+    this._grammarLaunchSeq = 0; // the last grammar take-off whose trick decision was used
     this.trick = null; // {type, jumpStartMs, D}
     this._wasAirborne = false;
     this.spinDeg = 0;
@@ -179,12 +180,16 @@ export class MidioPerformer {
     const justLaunched = jump.airborne && jump.jumpStartMs !== this._lastJumpStartMs;
     if (jump.airborne) this._lastJumpStartMs = jump.jumpStartMs;
     else this._lastJumpStartMs = -Infinity;
-    if (justLaunched) {
-      this.modal.excite(0.8 + 1.6 * jump.lastLaunchVel);
-      // The grammar decides tricks per launch (phrase-start landings with a
-      // cooldown); displayM is always 1 in the trio, so the old gate was
-      // launch velocity alone, on every loud kick.
-      const grammar = !!groove?.launchGrammar;
+    // The grammar decides tricks per take-off (phrase-start landings with a
+    // cooldown); displayM is always 1 in the trio, so the old gate was launch
+    // velocity alone, on every loud kick. Its decision belongs to one
+    // take-off: any later re-launch in the same grammar flight leaves the
+    // trick as it is (no re-roll, no cut), so the cooldown holds.
+    const grammar = !!groove?.launchGrammar;
+    const grammarRelaunch = justLaunched && grammar && groove.launchSeq === this._grammarLaunchSeq;
+    if (justLaunched && grammar) this._grammarLaunchSeq = groove.launchSeq;
+    if (justLaunched) this.modal.excite(0.8 + 1.6 * jump.lastLaunchVel);
+    if (justLaunched && !grammarRelaunch) {
       const shouldTrick = grammar ? groove.trickOk
         : jump.lastLaunchVel > TRICK_VEL_THRESHOLD || comboSystem.displayM >= TRICK_COMBO_THRESHOLD;
       if (shouldTrick) {

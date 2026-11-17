@@ -35,9 +35,11 @@ function beatTimes(segments, durationMs) {
  * @param {boolean} [o.freeTime]
  * @param {boolean} [o.drift]      a drifting localTempo map (±4%)
  * @param {boolean} [o.build]      a crescendo into the second half (buildUp)
+ * @param {boolean} [o.leads]      loud lead notes on Midio's lane at irregular
+ *   times, 200-1100 ms apart (they trigger his air jumps)
  */
 export function gridSong({ bpm = 120, numerator = 4, bars = 32, confidence = .9, kicks = 'four',
-  freeTime = false, drift = false, build = false } = {}) {
+  freeTime = false, drift = false, build = false, leads = false } = {}) {
   const period = 60000 / bpm;
   const localTempo = [];
   if (drift) {
@@ -69,6 +71,11 @@ export function gridSong({ bpm = 120, numerator = 4, bars = 32, confidence = .9,
     if (pos % 2 === 0) timeline.push({ tMs: tMs + beatMs * .25, durMs: beatMs, pitch: 64 + (i % 7), vel: .7,
       role: 'MELODY', lane: Lane.MIDASUS, src: 'audio', pitchConfidence: .9 });
   });
+  if (leads) {
+    // A fixed irregular gap sequence (no randomness): 200 + (k * 577 mod 900) ms.
+    for (let t = 300, k = 1; t < durationMs; t += 200 + (k++ * 577) % 900) timeline.push({ tMs: t, durMs: 150, pitch: 72, vel: .9,
+      role: 'MELODY', lane: Lane.MIDIO, src: 'audio', pitchConfidence: .9 });
+  }
   timeline.sort((a, b) => a.tMs - b.tMs);
   return {
     timeline, durationMs, bpm, beatPeriodMs: period, confidence: freeTime ? 0 : confidence,
@@ -87,6 +94,8 @@ export function syncFixtures() {
     'one-three-120': gridSong({ bpm: 120, numerator: 4, kicks: 'oneThree', bars: 48 }),
     'waltz-150': gridSong({ bpm: 150, numerator: 3, kicks: 'waltz', bars: 64 }),
     'drift-112': gridSong({ bpm: 112, numerator: 4, drift: true, bars: 48 }),
+    'lead-174': gridSong({ bpm: 174, numerator: 4, bars: 64, leads: true }),
+    'lead-waltz': gridSong({ bpm: 150, numerator: 3, kicks: 'waltz', bars: 64, leads: true }),
     'free-time': gridSong({ bpm: 120, freeTime: true, bars: 32 }),
   };
 }

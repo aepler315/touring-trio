@@ -3,25 +3,36 @@
 // Today every kick launches Midio and he lands on the next one, so in any
 // kick section he never touches the floor. GrooveMap decides, for every kick,
 // what his body does on it:
-//   LAUNCH  take off here; the jump lands on the first kick at least D_MIN
-//           (380 ms) ahead, the same rule JumpController applies
+//   LAUNCH  take off here; the jump lands on the kick GrooveMap chose
+//           (landIdx), which JumpController is told exactly (landAtMs)
 //   LAND    the jump scheduled from the previous LAUNCH touches down here
 //   AIR     a kick he flies over (dense or fast kicks)
 //   STOMP   he is on the floor: a squash on the kick, deeper on the 1
-//   LEGACY  the grid is not live at this kick: today's onKick, unchanged
+//   LEGACY  the grid is not live at this kick (or its kicks do not sit on
+//           it, see onGridShare): today's onKick, unchanged
 //
 // The accent that decides a launch is scored at the LANDING kick: he coils,
-// takes off on the kick before a strong beat and lands on the strong beat.
-// Scored at the launch kick instead (the plan's literal "jump on the ONE"),
-// every downbeat would carry a take-off and every weak beat the impact, and
-// the impact is the visual beat (docs/touring-trio-groove-lock.md "M2").
+// takes off before a strong beat and lands on the strong beat. Scored at the
+// launch kick instead (the plan's literal "jump on the ONE"), every downbeat
+// would carry a take-off and every weak beat the impact, and the impact is
+// the visual beat (docs/touring-trio-groove-lock.md "M2").
 //
 // Everything is a pure function of the analysis: built once in the
 // TrioPerformance constructor, never rebuilt by seek, read by cursors.
 //
-// Formulas (plan M2), on the felt beat GridAnchor gives the trio:
-//   pos      felt beat in the bar, from the kick's nearest beat
-//   onGrid   |phase01 - round(phase01)| < .12
+// Formulas (plan M2, with the M2 fix pass), on the felt beat GridAnchor gives
+// the trio:
+//   shift    the song's median kick phase (beats, wrapped to +-.5), used
+//            when |shift| <= .25: a grid whose phase sits a steady fraction
+//            of a beat off the kicks is re-centred on them
+//   pos      felt beat in the bar, from the kick's nearest (shifted) beat,
+//            rotated by `rotation` (below)
+//   onGrid   |beat position - nearest beat| < .12, after the shift
+//   rotation below downbeatConfidence .5 the analysis bar phase is not
+//            trusted (M1: wrong by one or three beats on 2 of 3 generated
+//            songs). The felt position whose bass notes are loudest on
+//            average is taken as the 1 when that rotation scores the metric
+//            weights clearly better (PHASE_MARGIN) than the analysis phase
 //   w'       metric weight, the downbeat tempered by downbeatConfidence:
 //            pos 0 gets lerp(.7, 1, dc) (pos 2 is .7 in 4/4), so a bar phase
 //            the analysis is unsure of softens to "either strong beat"
@@ -33,15 +44,21 @@
 //   I_bar    clamp01(.6 * barMean(globalEnergyNorm) + .4 * pulseClarity),
 //            pulseClarity = share of the bar's felt beats with any RHYTHM
 //            onset within 70 ms
+//   landing  the strongest live kick 380-1200 ms ahead (the earliest of
+//            equals); no non-live kick may fall before it
 //   launch   accent >= lerp(.65, .3, I_bar), the previous launch at least 2
 //            felt beats back (1 when I_bar > .8 and the felt beat is under
-//            110 bpm), the landing kick 380-1200 ms ahead and live, and he
-//            stands at least until the kick after his landing (except in
-//            that hot, slow case, where he may bounce straight back up),
-//            and no kick before his landing would make a stronger jump
-//   trick    a launch landing on pos 0 with that kick's vel > .8, at least
-//            max(2 bars, 10 s) after the previous trick; the hot and fire
-//            trick pools open only when that bar % 8 is 0 or 1
+//            110 bpm), and he has stood long enough since his last landing:
+//            one grounded kick or two felt beats, unless the bar is hot
+//            (I_bar > .8: the next kick may launch) or the felt beat is too
+//            slow for a jump to span two beats (period > D_MAX / 2); in the
+//            hot, slow case he may bounce straight back up. Lookahead: no
+//            kick before his landing makes a stronger jump that this one
+//            would make unreachable
+//   trick    a launch landing on pos 0 in the first two bars of a 4-bar
+//            phrase, with that kick's floored vel >= .8, at least max(2 bars, 10 s)
+//            after the previous trick; the hot and fire trick pools open
+//            only when that bar % 8 is 0 or 1
 //   stomp    A = .12 * quantizeJumpVel(vel) * (pos == 0 ? 1.4 : 1), relative vel
 import { GridAnchor } from './GridAnchor.js';
 import { quantizeJumpVel, D_MIN, D_MAX } from './JumpController.js';
@@ -67,16 +84,27 @@ const HOT_INTENSITY = .8, HOT_MAX_BPM = 110;
 // Kicks drift a little against the grid; a launch spacing a hair under two
 // beats is still two beats.
 const SPACING_TOLERANCE_BEATS = .2;
+// The ground time between a landing and the next take-off, outside hot bars:
+// one grounded kick or two felt beats. Only where one jump can span two felt
+// beats (period <= D_MAX / 2); slower, a stomp every bar would leave him
+// standing ~75% of the time (90 bpm: 1 - 667 / 2667), outside the plan's
+// 30-65% grounded band, so the slow grid keeps the two-beat hop.
+const GROUND_KICKS = 2, GROUND_BEATS = 2;
+const GROUND_RULE_MAX_PERIOD_MS = D_MAX / 2;
 export const TRICK_VEL = .8;
 const TRICK_MIN_BARS = 2;
 // Not in the plan: pos 0 with a 2-bar cooldown allows 15 tricks a minute
 // at 120 bpm, against the plan's own "<= 6 per minute".
 export const TRICK_MIN_GAP_MS = 10000;
+// Tricks at phrase starts: the landing must fall in the first two bars of a
+// 4-bar phrase (two, not one: jumps that land on the 1 every other bar can
+// lock onto odd bars).
+export const TRICK_PHRASE_BARS = 4;
+const TRICK_PHRASE_OPEN_BARS = 2;
 // The hot and fire pools open in the first two bars of an 8-bar phrase (the
-// plan's bar % 8 == 0, widened by one bar: jumps that start every other bar
-// can lock onto odd bars).
-const HEAT_BAR_PERIOD = 8;
-const HEAT_OPEN_BARS = 2;
+// plan's bar % 8 == 0, widened by one bar for the same parity reason).
+export const HEAT_BAR_PERIOD = 8;
+export const HEAT_OPEN_BARS = 2;
 export const STOMP_BASE = .12;
 const STOMP_DOWNBEAT_MUL = 1.4;
 export const COIL_MAX_MS = 120;
@@ -86,6 +114,24 @@ const COIL_PERIOD_FRACTION = .25;
 // and that fall plus D_MAX.
 const LEGACY_LAND_MIN_MS = 320;
 const LEGACY_LAND_MAX_MS = 120 + D_MAX;
+// Below this downbeatConfidence the analysis bar phase is not trusted (the
+// sync instrument's DOWNBEAT_MIN_CONFIDENCE).
+export const DOWNBEAT_TRUST_MIN = .5;
+// Bar-phase estimate from the bass: at least this many on-beat bass notes on
+// every felt position, and the rotation must score the metric weights this
+// much (relative) above the analysis phase, or the analysis phase stands.
+const PHASE_MIN_NOTES = 4;
+const PHASE_MARGIN = .05;
+// Kick phase re-centring: only a steady offset up to a quarter beat. Kicks
+// further off are syncopation against the grid, not a phase error.
+const RECENTRE_MAX_BEATS = .25;
+// A live kick whose neighbours (within +-2 bars) mostly miss the grid even
+// after the re-centring is today's kick (LEGACY): with no kick on the grid,
+// no accent reaches a launch threshold and he would stand for the whole
+// stretch (M2 review: 0 launches at a steady 75 ms offset).
+const ON_GRID_SHARE_MIN = .4;
+const ON_GRID_SHARE_BARS = 2;
+const ON_GRID_SHARE_MIN_KICKS = 4;
 
 /** Metric weight of felt beat `pos` in a bar of `numerator`, tempered by the
  * analysis' downbeat confidence (pos 0 only; the other weights are fixed). */
@@ -135,15 +181,36 @@ export class GrooveMap {
     this.accent = new Float64Array(n);
     this.intensity = new Float64Array(n);
     const live = new Uint8Array(n), onGrid = new Uint8Array(n), period = new Float64Array(n), numer = new Uint8Array(n);
+    const beatPos = new Float64Array(n), anchorAt = new Float64Array(n), accentVel = new Float64Array(n);
     const anchor = new GridAnchor(transport, { analyzedThroughMs });
     const rhythm = timeline.filter(e => e.role === 'RHYTHM' && Number.isFinite(e.tMs)).map(e => e.tMs).sort((a, b) => a - b);
     const energyAt = (t) => energyCurves?.globalEnergyNorm?.(t) ?? energyCurves?.globalEnergy?.(t) ?? 0;
+    // Pass 1: each kick on the felt beat, and the song's kick phase.
+    const offsets = [];
+    let songNumer = 0;
+    for (let i = 0; i < n; i++) {
+      const a = anchor.update(times[i]), b = a.beat;
+      live[i] = a.live ? 1 : 0;
+      if (!a.live) continue;
+      beatPos[i] = b.beatIndex + b.phase01;
+      period[i] = b.periodMs; numer[i] = b.numerator; anchorAt[i] = a.anchorMs;
+      if (!songNumer) songNumer = b.numerator;
+      offsets.push(b.phase01 >= .5 ? b.phase01 - 1 : b.phase01);
+    }
+    offsets.sort((x, y) => x - y);
+    const median = offsets.length ? offsets[offsets.length >> 1] : 0;
+    const shift = this.phaseShift = Math.abs(median) <= RECENTRE_MAX_BEATS ? median : 0;
+    // Bar phase: trusted from the analysis at downbeatConfidence >= .5,
+    // estimated from the bass below it.
+    this.rotation = this.downbeatConfidence < DOWNBEAT_TRUST_MIN && songNumer
+      ? estimateRotation(timeline, transport, analyzedThroughMs, shift, songNumer) : 0;
+    const rotation = this.rotation;
     const barCache = new Map();
     const barIntensity = (anchorMs, barIndex, numerator, periodMs) => {
       const key = `${anchorMs}|${barIndex}|${numerator}|${periodMs}`;
       let I = barCache.get(key);
       if (I !== undefined) return I;
-      const start = anchorMs + barIndex * numerator * periodMs, len = numerator * periodMs;
+      const start = anchorMs + (barIndex * numerator + rotation + shift) * periodMs, len = numerator * periodMs;
       let e = 0;
       for (let s = 0; s < ENERGY_SAMPLES_PER_BAR; s++) e += energyAt(Math.max(0, start + (s + .5) * len / ENERGY_SAMPLES_PER_BAR));
       let hit = 0;
@@ -156,48 +223,96 @@ export class GrooveMap {
       barCache.set(key, I);
       return I;
     };
+    // Pass 2: position, onGrid and bar on the re-centred, rotated grid.
+    for (let i = 0; i < n; i++) {
+      if (!live[i]) continue;
+      const x = beatPos[i] - shift;
+      const beat = Math.round(x);
+      const num = numer[i];
+      onGrid[i] = Math.abs(x - beat) < ON_GRID_TOL ? 1 : 0;
+      this.pos[i] = (((beat - rotation) % num) + num) % num;
+      this.bar[i] = Math.floor((beat - rotation) / num);
+    }
+    // A live kick whose neighbourhood mostly misses the grid is today's kick.
+    let onGridLive = 0, liveKicks = 0;
+    {
+      const lowShare = new Uint8Array(n);
+      let lo = 0, hi = -1, cnt = 0, on = 0;
+      for (let i = 0; i < n; i++) {
+        if (!live[i]) continue;
+        liveKicks++; onGridLive += onGrid[i];
+        const half = ON_GRID_SHARE_BARS * numer[i] * period[i];
+        while (hi + 1 < n && times[hi + 1] <= times[i] + half) { hi++; if (live[hi]) { cnt++; on += onGrid[hi]; } }
+        while (times[lo] < times[i] - half) { if (live[lo]) { cnt--; on -= onGrid[lo]; } lo++; }
+        if (cnt >= ON_GRID_SHARE_MIN_KICKS && on < ON_GRID_SHARE_MIN * cnt) lowShare[i] = 1;
+      }
+      for (let i = 0; i < n; i++) if (lowShare[i]) { live[i] = 0; this.pos[i] = -1; }
+    }
+    this.onGridShare = liveKicks ? onGridLive / liveKicks : 0;
     let wLo = 0, wHi = 0;
     for (let i = 0; i < n; i++) {
-      const a = anchor.update(times[i]), b = a.beat;
-      live[i] = a.live ? 1 : 0;
-      if (!a.live) continue;
-      const near = b.phase01 >= .5 ? 1 : 0;
-      const beat = b.beatIndex + near;
-      const num = b.numerator;
-      const pos = ((beat % num) + num) % num;
-      const bar = Math.floor(beat / num);
-      onGrid[i] = Math.min(b.phase01, 1 - b.phase01) < ON_GRID_TOL ? 1 : 0;
-      period[i] = b.periodMs; numer[i] = num;
-      this.pos[i] = pos; this.bar[i] = bar;
+      if (!live[i]) continue;
+      const num = numer[i], pos = this.pos[i], bar = this.bar[i];
       // The loudest kick within half a bar either side sets a floor under
       // this one's velocity: analysed kick velocities scatter (.2-1.0 inside
       // a drop whose kicks are all equal), and the raw value alone would
       // make the strong beats take off at random.
-      const half = .5 * num * b.periodMs;
+      const half = .5 * num * period[i];
       while (times[wLo] < times[i] - half) wLo++;
       if (wHi < i) wHi = i;
       while (wHi + 1 < n && times[wHi + 1] <= times[i] + half) wHi++;
       let loud = 0;
       for (let k = wLo; k <= wHi; k++) if (vel[k] > loud) loud = vel[k];
-      const accentVel = Math.max(vel[i], BAR_VEL_FLOOR * loud);
-      this.accent[i] = quantizeJumpVel(accentVel) * metricWeight(pos, num, this.downbeatConfidence) * (onGrid[i] ? 1 : OFF_GRID_MUL);
-      this.intensity[i] = barIntensity(a.anchorMs, bar, num, b.periodMs);
+      accentVel[i] = Math.max(vel[i], BAR_VEL_FLOOR * loud);
+      this.accent[i] = quantizeJumpVel(accentVel[i]) * metricWeight(pos, num, this.downbeatConfidence) * (onGrid[i] ? 1 : OFF_GRID_MUL);
+      this.intensity[i] = barIntensity(anchorAt[i], bar, num, period[i]);
     }
-    // Every kick's candidate jump: it lands on the first kick at least D_MIN
-    // ahead (JumpController's rule with the grammar's minLandGapMs), valid
-    // when that kick is within D_MAX and live. score is the accent the
-    // launch is judged by; threshold and hot come from that kick's bar.
+    // Every kick's candidate jump. It lands on the strongest live kick
+    // D_MIN-D_MAX ahead (the earliest of equals), with no non-live kick
+    // before it (today's onKick would take that kick over mid-flight).
+    // score is the accent the launch is judged by; threshold, hot (the slow
+    // bounce) and hotBar (the next kick may launch) come from that kick's
+    // bar. The literal 'launch' reading keeps the first kick D_MIN ahead.
     const target = new Int32Array(n).fill(-1), score = new Float64Array(n).fill(-1);
-    const threshold = new Float64Array(n), hot = new Uint8Array(n);
-    for (let i = 0, j = 0; i < n; i++) {
-      if (j <= i) j = i + 1;
-      while (j < n && times[j] - times[i] < D_MIN) j++;
-      if (!live[i] || j >= n || times[j] - times[i] > D_MAX || !live[j]) continue;
-      const at = this.accentAt === 'landing' ? j : i;
-      target[i] = j; score[i] = this.accent[at];
+    const threshold = new Float64Array(n), hot = new Uint8Array(n), hotBar = new Uint8Array(n);
+    for (let i = 0, j0 = 0; i < n; i++) {
+      if (j0 <= i) j0 = i + 1;
+      while (j0 < n && times[j0] - times[i] < D_MIN) j0++;
+      if (!live[i]) continue;
+      let blocked = false;
+      for (let k = i + 1; k < j0; k++) if (!live[k]) { blocked = true; break; }
+      if (blocked) continue;
+      let best = -1;
+      for (let j = j0; j < n && times[j] - times[i] <= D_MAX; j++) {
+        if (!live[j]) break;
+        if (best < 0 || this.accent[j] > this.accent[best]) best = j;
+        if (this.accentAt === 'launch') break;
+      }
+      if (best < 0) continue;
+      const at = this.accentAt === 'landing' ? best : i;
+      target[i] = best; score[i] = this.accent[at];
       threshold[i] = lerp(THRESHOLD_CALM, THRESHOLD_HOT, this.intensity[at]);
-      hot[i] = this.intensity[at] > HOT_INTENSITY && 60000 / period[i] < HOT_MAX_BPM ? 1 : 0;
+      hotBar[i] = this.intensity[at] > HOT_INTENSITY ? 1 : 0;
+      hot[i] = hotBar[i] && 60000 / period[i] < HOT_MAX_BPM ? 1 : 0;
     }
+    // Whether kick m may take off when his last landing was kick L (-1:
+    // none since the song or a non-live stretch began).
+    const mayLaunchAfter = (m, L) => {
+      if (L < 0) return true;
+      const k = m - L;
+      if (k <= 0) return k === 0 && hot[m] === 1;
+      if (hotBar[m] || period[m] > GROUND_RULE_MAX_PERIOD_MS) return true;
+      return k >= GROUND_KICKS || times[m] - times[L] >= (GROUND_BEATS - SPACING_TOLERANCE_BEATS) * period[m];
+    };
+    const spacingOk = (m, fromMs) => times[m] - fromMs >= ((hot[m] ? LAUNCH_MIN_BEATS_HOT : LAUNCH_MIN_BEATS) - SPACING_TOLERANCE_BEATS) * period[m];
+    // After taking off at i and landing at j, can a later take-off still
+    // land on kick `want`?
+    const reachableAfter = (i, j, want) => {
+      for (let m = j; m < want; m++) {
+        if (target[m] === want && score[m] >= threshold[m] && mayLaunchAfter(m, j) && spacingOk(m, times[i])) return true;
+      }
+      return false;
+    };
     // The schedule, simulated forward exactly as JumpController will run it.
     let lastLaunchMs = -Infinity, landIdx = -1, airUntil = -1, lastTrickMs = -Infinity, legacyUntilMs = -Infinity;
     let launches = 0, grammar = 0, tricks = 0;
@@ -222,26 +337,29 @@ export class GrooveMap {
       if (t === legacyUntilMs) landIdx = i;
       const landing = i === landIdx;
       const j = target[i];
-      const minBeats = hot[i] ? LAUNCH_MIN_BEATS_HOT : LAUNCH_MIN_BEATS;
-      let launch = j >= 0 && score[i] >= threshold[i]
-        && t - lastLaunchMs >= (minBeats - SPACING_TOLERANCE_BEATS) * period[i]
-        && (!landing || hot[i] === 1);
-      // One step of lookahead: this jump would block every kick up to its
-      // landing. If one of those would make a stronger jump, wait for it
-      // (kicks on 1 and 3: take off on the 3 and land on the 1, rather than
-      // the reverse forever because the first kick happened to be a 1).
+      let launch = j >= 0 && score[i] >= threshold[i] && spacingOk(i, lastLaunchMs) && mayLaunchAfter(i, landIdx);
+      // Lookahead: this jump flies over every kick up to its landing. If one
+      // of those would make a stronger jump that he could no longer reach
+      // after this one lands, wait for it (kicks on 1 and 3: take off on the
+      // 3 and land on the 1, rather than the reverse forever because the
+      // first kick happened to be a 1). In a hot bar a jump onto the 3
+      // still leaves the next 1 reachable, so he takes both.
+      // Of equal jumps, an on-grid take-off beats one on the "and".
       for (let k = i + 1; launch && k <= j; k++) {
-        if (score[k] > score[i] && score[k] >= threshold[k]) launch = false;
+        const stronger = score[k] > score[i] || (score[k] === score[i] && onGrid[k] && !onGrid[i]);
+        if (stronger && score[k] >= threshold[k] && !reachableAfter(i, j, target[k])) launch = false;
       }
       if (launch) {
         this.role[i] = KickRole.LAUNCH; this.landIdx[i] = j; launches++;
         airUntil = j; landIdx = j; lastLaunchMs = t;
         const at = this.accentAt === 'landing' ? j : i;
         const barMs = period[at] * numer[at];
-        if (this.pos[at] === 0 && vel[at] > TRICK_VEL
+        const bar = this.bar[at];
+        if (this.pos[at] === 0 && accentVel[at] >= TRICK_VEL
+          && ((bar % TRICK_PHRASE_BARS) + TRICK_PHRASE_BARS) % TRICK_PHRASE_BARS < TRICK_PHRASE_OPEN_BARS
           && times[at] - lastTrickMs >= Math.max(TRICK_MIN_BARS * barMs, TRICK_MIN_GAP_MS)) {
           this.trickOk[i] = 1; tricks++;
-          this.heatOpen[i] = ((this.bar[at] % HEAT_BAR_PERIOD) + HEAT_BAR_PERIOD) % HEAT_BAR_PERIOD < HEAT_OPEN_BARS ? 1 : 0;
+          this.heatOpen[i] = ((bar % HEAT_BAR_PERIOD) + HEAT_BAR_PERIOD) % HEAT_BAR_PERIOD < HEAT_OPEN_BARS ? 1 : 0;
           lastTrickMs = times[at];
         }
       } else {
@@ -252,16 +370,48 @@ export class GrooveMap {
     this.grammarKicks = grammar;
     this.launches = launches;
     this.tricks = tricks;
-    // Cursor arrays for the fixed step: take-offs (with their coil length)
-    // and stomps, ascending.
+    // Cursor arrays for the fixed step: take-offs (with their coil length
+    // and landing time) and stomps, ascending.
     const launchIdx = [], stompIdx = [];
     for (let i = 0; i < n; i++) {
       if (this.role[i] === KickRole.LAUNCH) launchIdx.push(i);
       else if (this.role[i] === KickRole.STOMP) stompIdx.push(i);
     }
     this.launchTimes = Float64Array.from(launchIdx, i => times[i]);
+    this.landTimes = Float64Array.from(launchIdx, i => times[this.landIdx[i]]);
     this.coilMs = Float64Array.from(launchIdx, i => Math.min(COIL_MAX_MS, COIL_PERIOD_FRACTION * period[i]));
     this.stompTimes = Float64Array.from(stompIdx, i => times[i]);
     this.stompAmps = Float64Array.from(stompIdx, i => this.stompAmp[i]);
   }
+}
+
+/** The bar rotation (in felt beats) that puts pos 0 where the bass is
+ * loudest on average, scored against the metric weights. 0 (the analysis
+ * phase) unless every felt position has PHASE_MIN_NOTES on-beat bass notes
+ * and the best rotation beats it by PHASE_MARGIN. Bass, not kicks: on the
+ * generated songs the kick velocity peaks on the true 4 (fills) while the
+ * bass root peaks on the true 1 (docs/touring-trio-groove-lock.md, M2 fix
+ * pass). Validated on generator patterns only. */
+export function estimateRotation(timeline, transport, analyzedThroughMs, shift, numerator) {
+  const weights = METRIC_WEIGHTS[numerator];
+  if (!weights) return 0;
+  const sum = new Float64Array(numerator), cnt = new Uint32Array(numerator);
+  const anchor = new GridAnchor(transport, { analyzedThroughMs });
+  for (const e of timeline) {
+    if (e.role !== 'BASS' || !Number.isFinite(e.tMs) || !Number.isFinite(e.vel)) continue;
+    const a = anchor.update(e.tMs), b = a.beat;
+    if (!a.live || b.numerator !== numerator) continue;
+    const x = b.beatIndex + b.phase01 - shift;
+    const beat = Math.round(x);
+    if (Math.abs(x - beat) >= ON_GRID_TOL) continue;
+    const p = ((beat % numerator) + numerator) % numerator;
+    sum[p] += e.vel; cnt[p]++;
+  }
+  for (let p = 0; p < numerator; p++) if (cnt[p] < PHASE_MIN_NOTES) return 0;
+  const mean = Array.from(sum, (v, p) => v / cnt[p]);
+  const scoreOf = (r) => { let s = 0; for (let q = 0; q < numerator; q++) s += weights[q] * mean[(q + r) % numerator]; return s; };
+  const base = scoreOf(0);
+  let best = 0, bestScore = base;
+  for (let r = 1; r < numerator; r++) { const s = scoreOf(r); if (s > bestScore) { best = r; bestScore = s; } }
+  return best !== 0 && bestScore > base * (1 + PHASE_MARGIN) ? best : 0;
 }
