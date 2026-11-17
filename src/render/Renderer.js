@@ -582,6 +582,9 @@ export class Renderer {
    *  frame without a fresh score keep the dt-integrated FilmFinish
    *  depth (and, for a narrative, the narrative pressure edge). */
   _drawFilmFinish(ctx, canvas, sim, finish = null) {
+    // Touring's physical sky/water/materials already own their lighting.
+    // A keyed soft-light wash plus orbital tint turned blue air gray/green.
+    if (sim.touringTrio) return;
     const narrative = sim.rangeNarrativeAt?.() || null;
     if (!narrative && sim.biomes?._pass?.('film') === false) return;
     const ff = sim.filmFinish || { warmth: .3, vignetteDepth: 0 };

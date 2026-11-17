@@ -78,6 +78,70 @@ The inherited geographic comparison and procedural fallback keep their own paths
 These are operation counts and accounted graphics allocations under Chromium 156
 with SwiftShader, not physical-device FPS or total browser memory measurements.
 
+## Natural alpine presentation
+
+Touring's scenery now has its own bounded blue day/night sky and lake colors,
+neutral rock, bright snow and sparse soft clouds (`TouringAtmosphere.js`). Song
+profiles, performer hues, choreography and the output-resolution wireframe stage
+are unchanged. Night remains deliberately readable; this is cinematic pixel
+art, not a photometric simulation or a photographic mountain panorama.
+
+The Touring path no longer compounds those colors with the inherited full-frame
+film/space grade or foreground darkening veil. Decorative sky ridges, planets,
+constellations and fog are quieter; the performers' voyage and atlas remain.
+The procedural distant shore and mirage no longer compete with a loaded real
+skyline. Denied or unavailable source loading retains the procedural fallback.
+
+Rock faces and broken snow patches follow source stations, with continuously
+varying directional light. Snow and surface aspect are artwork, not additional
+measured terrain data. Low quality omits facets rather than bridging neighboring
+summits with enlarged snow bands. The shared sliced-water pass mirrors the
+completed scenery, including these materials and the Dancing Ridge, without a
+panorama buffer, readback or terrain GPU allocation. This supersedes the earlier
+standalone inverted mountain repaint, keeping one reflection pass.
+The geographic comparison retains its separate presentation and grading.
+
+### Natural-alpine verification
+
+- `.smoke/natural-alpine-reviewed`: production fixed-clock export at
+  8/64/180/340/500s, 1280x720, Classic+, quality 0. Every checkpoint retains the
+  Teton source and all performers, with zero terrain GL draws/readbacks, no strip
+  sets and no additional terrain payloads. Cold-seek pixels and state repeat.
+- `.smoke/natural-alpine-1080-reviewed`: 1920x1080, Classic, quality 6, at
+  64/340s. The cast stays output-resolution while small scenic facets shed.
+  Both cold-seek checks pass.
+- Matched against `.smoke/natural-alpine-before-chrome` using the same audio,
+  browser (Chrome 157.0.8103.52), seed, quality, dimensions and grid:
+
+  | Heard time | Before Canvas operations | After |
+  |---|---:|---:|
+  | 8s | 1,522 | 930 |
+  | 64s | 1,775 | 1,185 |
+  | 340s | 1,878 | 1,297 |
+
+  Peak accounted graphics residency stays 15.82 MiB at 720p and 33.40 MiB at
+  1080p. Isolated performer PNGs are byte-identical at all three matched 720p
+  checkpoints. These are operation/allocation results under SwiftShader, not
+  live FPS, hardware GPU timing or total browser memory.
+- `.smoke/natural-alpine-compatibility`: the inherited geographic comparison
+  has identical before/after pixels at 8/64s. Denying the skyline module still
+  produces a procedural trio scene through production export at both times.
+  Late-load deadline behavior retains the existing unit coverage; it was not
+  separately rerun in this correction's browser probe.
+- 53 focused Touring tests and the separate 26-case ridgeview suite pass;
+  ESLint, the 491-module graph and production staging pass. New tests cover
+  readable physical palettes, grade bypass, presentation opacity, material
+  shedding, reflection/state ownership and continuous noon lighting.
+- The final full application suite passes: 5,773 cases, 5,753 passed, 20
+  skipped, zero failures (`.smoke/natural-alpine-full-tests-final.log`).
+  The host ran Node 25.9.0; the repository's pinned Node 24 was not separately
+  exercised in this local correction.
+- Independent code review found a noon lighting discontinuity, fixed before
+  the reviewed captures. Re-review passed all 53 focused tests and found no
+  remaining P1/P2. Image inspection is author self-review, not user artistic
+  approval. Consecutive-motion/audio review and physical JOYING performance
+  remain unmeasured.
+
 
 ## PR validation
 

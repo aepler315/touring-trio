@@ -27,13 +27,8 @@ export function drawTouringForeground(ctx, fit, sim, cast, particleMul = 1, pres
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.beginPath(); ctx.rect(fit.x, fit.y, fit.width, fit.height); ctx.clip();
     ctx.setTransform(sx, 0, 0, sy, fit.x, fit.y);
-    // Lower the scenery's contrast behind the instruments, without dimming
-    // their luminous contours or the physical stage drawn after it.
-    const shade = ctx.createLinearGradient(0, 0, 0, h);
-    shade.addColorStop(0, 'rgba(4,10,24,.08)');
-    shade.addColorStop(.55, 'rgba(4,10,24,.25)');
-    shade.addColorStop(1, 'rgba(4,10,24,.55)');
-    ctx.fillStyle = shade; ctx.fillRect(0, 0, w, h);
+    // The cast's ink outlines provide separation. Do not darken the entire
+    // alpine sky and lake to make self-lit foreground instruments readable.
     ctx.setTransform(sx, 0, 0, sy, fit.x, fit.y + offset * sy);
     paintStage(ctx, sim, w, h - offset, worldX);
     cast.draw(ctx, sim, particleMul, { worldX });

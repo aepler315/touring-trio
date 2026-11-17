@@ -67,6 +67,7 @@ import { SpaceRidge } from './SpaceRidge.js';
 import { SkyEnsemble } from './SkyEnsemble.js';
 import { touringSceneEnabled } from './TouringScene.js';
 import { drawTouringRange } from './TouringRangeBackdrop.js';
+import { touringScenicProfile, touringWaterPalette } from './TouringAtmosphere.js';
 import { VoyagePhase, constellationLife01, afterglowLife01 } from '../sim/SkyVoyage.js';
 import { NearField, NEARFIELD_RATIO } from './NearField.js';
 import { GroundScatter, SCATTER_RATIO, scatterBiomeLayers } from './GroundScatter.js';
@@ -2545,7 +2546,7 @@ export class BiomeManager {
 
   _drawTouringHorizonEQ(ctx, canvas, worldX, A, B, t) {
     const color = this._rotated(this.lerpCache.get(A.celestial.haloColor, B.celestial.haloColor, t));
-    const eqMul = styleDials(this.visualStyle).horizonEqAlpha ?? 1;
+    const eqMul = (styleDials(this.visualStyle).horizonEqAlpha ?? 1) * .18;
     if (eqMul < 0.05) return;
     const baseline = canvas.height * 0.43;
     const maxH = canvas.height * 0.15;
@@ -2939,7 +2940,7 @@ export class BiomeManager {
       from, to, t, fromHeightMul = 1, toHeightMul = 1, fromSnowLine01 = 1, toSnowLine01 = 1,
     } = this.currentBlend
       || { from: this.sections[0].profile, to: this.sections[0].profile, t: 1 };
-    const A = this._profile(from), B = this._profile(to);
+    const sourceA = this._profile(from), sourceB = this._profile(to);
     this._drawHeightMul = { from: fromHeightMul, to: toHeightMul };
     this._drawSnowLine = { from: fromSnowLine01, to: toSnowLine01 };
     this._landscapeGeometry = { horizon: [], massif: [], sides: {}, metrics: {} };
@@ -2948,6 +2949,8 @@ export class BiomeManager {
     // the celestial itself, the mandala/light-rig anchor, and the ocean's
     // reflection glint, so everything tracks the same body.
     const dn = dayNight(this.tSec * 1000, this._dayNightCycleMs);
+    const A = this.touringTrio ? touringScenicProfile(sourceA, dn.night) : sourceA;
+    const B = this.touringTrio ? touringScenicProfile(sourceB, dn.night) : sourceB;
     // Sunrise and sunset colour, for the Range's sky and air (rangeSkyState).
     this._twilight = twilightAt(cyclePhase01(this.tSec * 1000, this._dayNightCycleMs));
     const sunUp = dn.sunAlt > 0.001;
@@ -3029,7 +3032,8 @@ export class BiomeManager {
     // ground are washed toward. Computed HERE, before Range v2 decides which
     // scenic path draws, so every consumer below reads this frame's air
     // instead of silently falling back.
-    const horizonPull = (0.62 * (dn.night || 0) + (styleDials(this.visualStyle).spaceWash ? 0.14 : 0)) * 0.45;
+    const horizonPull = this.touringTrio ? 0
+      : (0.62 * (dn.night || 0) + (styleDials(this.visualStyle).spaceWash ? 0.14 : 0)) * 0.45;
     const skyHorizon = this._rotated(this.lerpCache.get(A.sky[2], B.sky[2], t));
     const skyHorizonNight = horizonPull > 0.02
       ? this.lerpCache.get(skyHorizon, NIGHT_SKY_COLOR, horizonPull)
@@ -3097,6 +3101,7 @@ export class BiomeManager {
           silhouette: this._rotated(this.lerpCache.get(A.silhouette, B.silhouette, t)),
           halo: this._rotated(this.lerpCache.get(A.celestial.haloColor, B.celestial.haloColor, t)) },
         tSec: this.tSec, groove: this._ridgeEnvelope()?.groove ?? this._danceGroove,
+        presentation: .10 + .18 * dn.night, maxPlanets: 1,
       });
       this.drawDeepSky(ctx, this.skyVoyage, canvas);
     }
@@ -3116,7 +3121,7 @@ export class BiomeManager {
       const authority = n ? .15 + .85 * n.spaceAuthority : 1;
       // Worn as an aurora: the musical skyline, given a natural body.
       if (this._pass('space-ridge')) {
-        if (this.touringTrio) this.spaceRidge.drawCrystalline(ctx, canvas, spaceCol, this.tSec, .7 - .32 * touringArtNight(dn.night));
+        if (this.touringTrio) this.spaceRidge.drawCrystalline(ctx, canvas, spaceCol, this.tSec, .10 + .12 * dn.night);
         else this.spaceRidge.drawAurora(ctx, canvas, spaceCol, this.tSec, {
           presentation: authority, night01: dn.night || 0 });
       }
@@ -3126,7 +3131,7 @@ export class BiomeManager {
     for (const wash of [{ color: '#ff9a6b', alpha: dn.dawnAlpha }, { color: '#141040', alpha: dn.duskAlpha }]) {
       if (wash.alpha > 0.005) {
         ctx.save();
-        ctx.globalAlpha = wash.alpha * (this.rangeNarrative?.atmosphere ?? 1);
+        ctx.globalAlpha = wash.alpha * (this.rangeNarrative?.atmosphere ?? 1) * (this.touringTrio ? .25 : 1);
         ctx.fillStyle = wash.color;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.restore();
@@ -3161,8 +3166,9 @@ export class BiomeManager {
       const live = this._rangePresentation?.liveWeaver ?? 1;
       const retained = this._rangePresentation?.retainedWeaver ?? 1;
       const alpineSky = !!this._rangeSky;
-      const starMul = alpineSky && live > 0.001 ? nightAlphaMul * (retained / live) : nightAlphaMul;
-      this.weaver.draw(ctx, canvas, starMul, alpineSky ? live * this._rangeSky.decorativeAlpha : 1,
+      const starMul = (alpineSky && live > 0.001 ? nightAlphaMul * (retained / live) : nightAlphaMul)
+        * (this.touringTrio ? .12 : 1);
+      this.weaver.draw(ctx, canvas, starMul, alpineSky ? live * this._rangeSky.decorativeAlpha : this.touringTrio ? .15 : 1,
         alpineSky ? 2 : 0, this._rangeSky?.weaverOptions);
     }
     if (phenomenaFull) this.meteors.draw(ctx, canvas); // reward volleys, same deep-sky depth, occluded by the ranges drawn below
@@ -3231,7 +3237,7 @@ export class BiomeManager {
     // never gameplay, so they shed at the same rung as the rest of the
     // optional phenomena layer below rather than paying full cost regardless
     // of perf level.
-    if (phenomenaFull && skyA > 0.02 && !this._rangeSky) {
+    if (phenomenaFull && skyA > 0.02 && !this._rangeSky && !this.touringTrio) {
       const prevM = this.mandala.intensity;
       this.mandala.intensity = prevM * skyA;
       this.mandala.draw(ctx, canvas.width * celestialXFrac, canvas.height * celestialYFrac, canvas.height * 0.30, mandalaColor);
@@ -3241,8 +3247,8 @@ export class BiomeManager {
     // figures, and the chaos ribbon opposite the celestial for balance.
     // Chladni dust is abstract geometry with no natural body; the Range's
     // sky keeps to phenomena a real landscape could have.
-    if (phenomenaFull && !this._rangeSky) this.cymatics.draw(ctx, canvas, mandalaColor);
-    if (phenomenaFull && !this._rangeSky) {
+    if (phenomenaFull && !this._rangeSky && !this.touringTrio) this.cymatics.draw(ctx, canvas, mandalaColor);
+    if (phenomenaFull && !this._rangeSky && !this.touringTrio) {
       const ribbonA = Math.max(0.18, skyA);
       const prevR = this.ribbon.intensity;
       this.ribbon.intensity = prevR * ribbonA;
@@ -3270,8 +3276,8 @@ export class BiomeManager {
     // passes keep drawing underneath it, so nothing vanishes on the fade's
     // first frame; they hand over when the fade completes.
     if (legacyPasses) {
-      this._drawFarShore(ctx, canvas, worldX, A, B, t); // beyond the ocean, behind the water itself
-      if (!this._rangeSky && !separateLegacySky) this._drawFataMorgana(ctx, canvas, worldX, A, B, t);
+      if (!this.touringBackdrop) this._drawFarShore(ctx, canvas, worldX, A, B, t);
+      if (!this._rangeSky && !separateLegacySky && !this.touringBackdrop) this._drawFataMorgana(ctx, canvas, worldX, A, B, t);
     }
     // Inland v2 views (all but an explicit seaHorizon view) have no sea at
     // their horizon; the legacy plane read there as a flat teal strip.
@@ -3287,7 +3293,7 @@ export class BiomeManager {
     // silhouettes so the ranges occlude their lower reach the same way
     // Lightning's bolts do.
     const cx = canvas.width * celestialXFrac, cy = canvas.height * celestialYFrac;
-    if (this._pass('beams') && !this._rangeSky) {
+    if (this._pass('beams') && !this._rangeSky && !this.touringTrio) {
       this.lightRig.draw(ctx, canvas, cx, cy, mandalaColor, particleMul * (this.world?.kind === 'alpine' ? 0.25 : 1), this._rangePresentation?.beams ?? 1);
     }
 
@@ -3339,7 +3345,7 @@ export class BiomeManager {
 
   /** Paint smooth open water and atmospheric features behind the pixel terrain. */
   _drawLegacyWaterBackground(ctx, canvas, { worldX, A, B, t, phenomenaFull, night }) {
-    if (!this._rangeSky) this._drawFataMorgana(ctx, canvas, worldX, A, B, t);
+    if (!this._rangeSky && !this.touringBackdrop) this._drawFataMorgana(ctx, canvas, worldX, A, B, t);
     withNarrativeAlpha(ctx, this.rangeNarrative?.features ?? 1, c =>
       this._drawOcean(c, canvas, worldX, A, B, t, phenomenaFull, night));
     this._drawOceanLife(ctx, canvas, worldX, A, B, t, phenomenaFull);
@@ -3377,6 +3383,7 @@ export class BiomeManager {
       this.touringRangeDraw = drawTouringRange(ctx, canvas, this.touringBackdrop, {
         timeMs: this.tSec * 1000, durationMs: this.durationMs,
         baseColor: tint, airColor: skyHorizonNight, quality: this._perf?.level ?? 0,
+        night01: this._night01, lightX: this.light?.x / canvas.width,
         drawDancingRidge: (c, geom) => {
           const shore = geom.shoreline;
           const shorelineYAt = u => {
@@ -4063,6 +4070,19 @@ export class BiomeManager {
   }
 
   _drawSky(ctx, canvas, A, B, t, night = 0, starOptions = {}) {
+    if (this.touringTrio) {
+      // Already night-resolved physical colors: no second space-black pull,
+      // galactic dust multiply, or palette-colored full-frame soft-light wash.
+      const sky = ctx.createLinearGradient(0, 0, 0, canvas.height * .56);
+      for (let i = 0; i < 3; i++) sky.addColorStop(i / 2, this.lerpCache.get(A.sky[i], B.sky[i], t));
+      ctx.fillStyle = sky; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      if (starOptions.astronomical !== false) this._drawStarfield(ctx, canvas, A, B, t, night, starOptions);
+      const banks = rangeCloudBanks({ width: canvas.width, height: canvas.height,
+        tSec: this.tSec, seed: (this.songSeed || 0) % 9973, count: this._perf?.level >= 4 ? 3 : 5 });
+      drawRangeClouds(ctx, banks, { dark: [148, 174, 193], lit: [235, 239, 232],
+        light: this.light, alpha: .65 - .25 * night, directGain: .8 });
+      return;
+    }
     // Stars, aurora, nebulae and space dust need the world's astronomy and
     // the caller's consent; the sky wash itself always draws.
     const astronomical = identityAllows(this.world, 'astronomy') && starOptions.astronomical !== false;
@@ -4225,7 +4245,7 @@ export class BiomeManager {
     if (this.touringTrio) {
       this.touringStars ||= createTouringStarAtlas(hashSeed(`${this.songSeed}:touring-stars`));
       this.touringSkyMessages ||= new TouringSkyMessages(hashSeed(`${this.songSeed}:touring-messages`));
-      const options = { timeMs: this.tSec * 1000, night: touringArtNight(night), opacity: this.openingGain ?? 1,
+      const options = { timeMs: this.tSec * 1000, night: clamp01(night), opacity: this.openingGain ?? 1,
         worldX: this._danceWorldX || 0, quality: this._perf?.level ?? 0 };
       this.touringStarDraw = { ...this.touringStars.draw(ctx, canvas, options),
         cycleNight: night, artNight: options.night, timeMs: options.timeMs };
@@ -4861,6 +4881,7 @@ export class BiomeManager {
    *  has anything to work with. Resolved once per frame in draw() so the sun,
    *  the moon, the light rig and the mandala all read the same body. */
   _celestialApproachAt(canvas, cx, cy) {
+    if (this.touringTrio) return { x: cx, y: cy, scale: 1 };
     // The sea line the body rises out of and sets back into. The approach
     // scales height ABOVE this, so the rise and the set stay put however
     // close the body comes -- see CelestialApproach.js.
@@ -5041,7 +5062,7 @@ export class BiomeManager {
     // Scales with the frame like every other sky element, instead of staying
     // a fixed 26px while a camera pull-back widens the stage around it.
     // Matches the old constant exactly at the nominal 720-tall stage.
-    const R = resolved ? resolved.radiusFrac * canvas.width : this.world?.kind === 'alpine'
+    const R = this.touringTrio ? canvas.height * .037 : resolved ? resolved.radiusFrac * canvas.width : this.world?.kind === 'alpine'
       ? (this._rangeV2Active ? rangeV2MoonRadius(canvas.width, app.scale) : rangeMoonRadius(canvas.height, app.scale))
       : Math.max(14, canvas.height * 0.0361) * app.scale;
     this._moonDisc = { x: cx, y: cy, R };
@@ -5454,8 +5475,9 @@ export class BiomeManager {
     const sil = this.lerpCache.get(A.silhouette, B.silhouette, t);
     const base = this.lerpCache.get(sil, skyMid, 0.28);
     // Lean hard into teal sea + abyssal deep so the plane reads as ocean.
-    const water = this._rotated(this.lerpCache.get(base, OCEAN_WATER_BLUE, 0.68));
-    const deepWater = this._rotated(this.lerpCache.get(base, OCEAN_DEEP_BLUE, 0.62));
+    const physicalWater = this.touringTrio ? touringWaterPalette(night) : null;
+    const water = physicalWater?.water || this._rotated(this.lerpCache.get(base, OCEAN_WATER_BLUE, 0.68));
+    const deepWater = physicalWater?.deepWater || this._rotated(this.lerpCache.get(base, OCEAN_DEEP_BLUE, 0.62));
     const cap = this._rotated(this.lerpCache.get(A.celestial.haloColor, B.celestial.haloColor, t));
 
     // Rendered: fewer contour rows so the plane reads as water mass, not a
@@ -5493,7 +5515,7 @@ export class BiomeManager {
     // blend in reality) -- solid everywhere else on the plane.
     {
       const backing = ctx.createLinearGradient(0, horizonY, 0, nearY);
-      backing.addColorStop(0, `${water}00`);
+      backing.addColorStop(0, this.touringTrio ? water : `${water}00`);
       backing.addColorStop(0.08, deepWater);
       backing.addColorStop(1, deepWater);
       // Deliberately NOT scaled by this.budget (the ambient light-budget
@@ -6348,7 +6370,7 @@ export class BiomeManager {
     const fogMul = styleDials(this.visualStyle).fogMul;
     // Always carries a little atmosphere, more on calm stretches.
     const calm = this.calmLevel || 0;
-    const alpha = (0.10 * fogMul + 0.14 * fogMul * calm) * (this.touringTrio ? .22 : 1);
+    const alpha = (0.10 * fogMul + 0.14 * fogMul * calm) * (this.touringTrio ? .08 : 1);
     if (alpha < 0.01) return;
     const period = canvas.width * 1.6;
     // See fogBandGradientGeometry's own doc comment: an ellipse fitted to

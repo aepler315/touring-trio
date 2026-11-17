@@ -38,3 +38,24 @@ test('Touring sky forwards heard time, night, opening and quality once to the ou
   assert.equal(manager.touringStarDraw.stars, 3200);
   assert.equal(manager.touringMessageDraw.constellations, 3);
 });
+
+test('natural alpine sky retains the seeded atlas and messages without duplicate stars', () => {
+  const manager = Object.create(BiomeManager.prototype), calls = [];
+  Object.assign(manager, { touringTrio: true, tSec: 64, songSeed: 315, _perf: { level: 6 },
+    lerpCache: { get: a => a },
+    _drawStarfield(...args) { calls.push(args); },
+  });
+  const ctx = new Proxy({ createLinearGradient: () => ({ addColorStop() {} }),
+    createRadialGradient: () => ({ addColorStop() {} }),
+    fillRect() { calls.push('sky'); },
+  }, { get: (object, key) => key in object ? object[key] : () => {} });
+  const canvas = { width: 1280, height: 720 }, profile = { sky: ['#245487', '#6094b8', '#bdccd3'] };
+  manager._drawSky(ctx, canvas, profile, profile, 0, .6);
+  assert.equal(calls.filter(c => c === 'sky').length, 1, 'no second sparse-star painter');
+  const starCalls = calls.filter(Array.isArray);
+  assert.equal(starCalls.length, 1);
+  assert.equal(starCalls[0][5], .6);
+  calls.length = 0;
+  manager._drawSky(ctx, canvas, profile, profile, 0, .6, { astronomical: false });
+  assert.equal(calls.filter(Array.isArray).length, 0);
+});

@@ -189,27 +189,66 @@ function paintSpur(ctx, points, light, dark, alpha) {
   ctx.closePath(); ctx.fillStyle = dark; ctx.globalAlpha = alpha * .8; ctx.fill();
 }
 
-export function drawTouringRange(ctx, viewport, range, { timeMs, durationMs, airColor = '#718c9c', baseColor = '#5e7383', quality = 0, drawDancingRidge = null }) {
+export function drawTouringRange(ctx, viewport, range, {
+  timeMs, durationMs, airColor = '#bdccd3', baseColor = '#747d7c', quality = 0,
+  night01 = 0, lightX = .75, drawDancingRidge = null,
+}) {
   const geom = rangeGeometry(range, timeMs, durationMs, viewport);
-  const { pts, bottomY, pan, shoreline, foothills, spurs } = geom;
-  const base = hexLerp(baseColor, airColor, .3);
-  const light = hexLerp(base, '#d0dfe5', .21), dark = hexLerp(base, '#152b39', .32);
+  const { pts, bottomY, pan, yAt, shoreline, foothills, spurs } = geom;
+  const night = Number.isFinite(night01) ? Math.max(0, Math.min(1, night01)) : 0;
+  const base = hexLerp(baseColor, airColor, .10);
+  const lit = hexLerp('#b3b3a5', '#718ba1', night * .70);
+  const shade = hexLerp('#394f61', '#20394f', night * .7);
+  const snow = hexLerp('#eef0e7', '#9ebbd5', night * .7);
+  const snowShade = hexLerp('#93adc9', '#58799c', night * .7);
+  const keyX = Number.isFinite(lightX) ? Math.max(0, Math.min(1, lightX)) : .75;
+  const stride = quality >= 4 ? 72 : 12;
+  const xAt = station => (station - pan.start) / pan.span * viewport.width;
   ctx.save();
   try {
     ctx.globalCompositeOperation = 'source-over';
     landPath(ctx, pts, shoreline);
     ctx.fillStyle = base; ctx.fill();
     ctx.save(); ctx.clip();
+    // Source-space facets and snow gullies move with the measured crest.
+    // Material artwork is not a claim of measured slope/aspect or snow cover.
+    for (let station = Math.floor(pan.start / stride) * stride; station <= pan.end; station += stride) {
+      // Quality shedding skips source-space facets; it must not stretch a
+      // snow patch across unrelated summits or invent broad horizontal ledges.
+      const next = station + 12;
+      const x = xAt(station), nx = xAt(next), y = yAt(station), ny = yAt(next);
+      const center = (x + nx) / 2;
+      const facing = Math.max(0, Math.min(1, .5 + (ny - y) / Math.max(1, nx - x) * (2 * keyX - 1)));
+      const downhill = Math.sign(ny - y) || 1;
+      const run = (nx - x) * 1.4 + (bottomY - (y + ny) / 2) * .42;
+      const footX = center + downhill * run;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(nx, ny);
+      ctx.lineTo(footX + (nx - x) * .65, bottomY);
+      ctx.lineTo(footX - (nx - x) * .65, bottomY); ctx.closePath();
+      ctx.fillStyle = hexLerp(shade, lit, facing); ctx.fill();
+      // Broken, altitude-limited snow rather than a translucent white wash.
+      const snowFloor = bottomY - geom.reliefPx * .36;
+      if (Math.min(y, ny) < snowFloor) {
+        const edgeY = Math.min(snowFloor, Math.max(y, ny) + geom.reliefPx * .23);
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(nx, ny);
+        const snowRun = downhill * run * .25;
+        ctx.lineTo(nx + snowRun - (nx - x) * .18, Math.max(ny, edgeY - geom.reliefPx * .10));
+        ctx.lineTo(center + snowRun, Math.max((y + ny) / 2, edgeY));
+        ctx.lineTo(x + snowRun + (nx - x) * .20, Math.max(y, edgeY - geom.reliefPx * .15));
+        ctx.closePath(); ctx.fillStyle = hexLerp(snowShade, snow, facing); ctx.fill();
+      }
+    }
     // The musical ridge lives behind the nearer spurs, as in the original
     // L2/L3 stack. Its body must not blanket their branching relief.
     drawDancingRidge?.(ctx, geom);
     for (const spur of spurs) {
-      for (const branch of spur.branches) paintSpur(ctx, branch, light, dark, .42);
-      paintSpur(ctx, spur.points, light, dark, .42);
+      for (const branch of spur.branches) paintSpur(ctx, branch, lit, shade, .42);
+      paintSpur(ctx, spur.points, lit, shade, .42);
     }
     ctx.globalAlpha = 1;
     const shadow = ctx.createLinearGradient(0, bottomY - geom.reliefPx, 0, bottomY);
-    shadow.addColorStop(0, 'rgba(5,14,25,0)'); shadow.addColorStop(1, 'rgba(5,14,25,.3)');
+    shadow.addColorStop(0, 'rgba(30,54,42,0)');
+    shadow.addColorStop(1, `rgba(24,49,40,${.52 - .12 * night})`);
     ctx.fillStyle = shadow; ctx.fillRect(0, bottomY - geom.reliefPx - viewport.height * .04, viewport.width, geom.reliefPx * 1.5);
     ctx.restore();
     // Successive low shoulders conceal the foot of the range. Their coves
