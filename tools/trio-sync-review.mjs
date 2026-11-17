@@ -8,7 +8,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { syncFixtures } from '../src/eval/TrioSyncFixtures.js';
+import { syncFixtures, gridSong } from '../src/eval/TrioSyncFixtures.js';
 import { trioSongInputs, songTransport, scoreTrioSync, confidenceDistribution, measureSeekRebuild } from '../src/eval/TrioSyncScore.js';
 import { EnergyCurves } from '../src/audio/EnergyCurves.js';
 
@@ -106,6 +106,24 @@ export function syncTable(rows) {
   return [header, ...lines].join('\n');
 }
 
+/** Cold-seek rebuild wall time, in round-robin rounds so machine drift
+ * (thermals, other load) lands on every run alike. Round 0 is JIT warm-up
+ * and is discarded; min and median of the rest are reported. */
+function timeSeeks(report, name, song, runs, atMs, rounds = 12) {
+  const samples = runs.map(() => []);
+  for (let round = 0; round < rounds; round++) {
+    runs.forEach((r, i) => {
+      const m = measureSeekRebuild({ TrioPerformance: r.TrioPerformance, song, trioOptions: r.trioOptions, atMs, runs: 1 });
+      if (round > 0) samples[i].push(m.medianMs);
+    });
+  }
+  runs.forEach((r, i) => {
+    const sorted = [...samples[i]].sort((a, b) => a - b);
+    report.seek.push({ song: name, run: r.run, atMs: Math.min(atMs, song.durationMs), runs: sorted.length,
+      minMs: sorted[0], medianMs: sorted[Math.floor(sorted.length / 2)], samplesMs: samples[i] });
+  });
+}
+
 export async function main(argv = process.argv.slice(2)) {
   const args = parseSyncArgs(argv);
   if (args.help) {
@@ -146,27 +164,15 @@ export async function main(argv = process.argv.slice(2)) {
       report.rows.push({ song: name, run: r.run, score });
       console.log(`${name} ${r.run}: midio R ${fmt(score.characters.midio.phaseLockR, 3)} BAS ${fmt(score.characters.midio.bas, 3)} grounded ${fmt(score.characters.midio.groundedKickPct, 1)}% tricks ${fmt(score.characters.midio.tricksPerMin, 1)}/min`);
     }
-    if (isReal && song.durationMs >= args.seekAtMs) {
-      // Round-robin rounds so machine drift (thermals, other load) lands on
-      // every run alike; the first round is JIT warm-up and is discarded.
-      const samples = runs.map(() => []);
-      for (let round = 0; round < 10; round++) {
-        runs.forEach((r, i) => {
-          const m = measureSeekRebuild({ TrioPerformance: r.TrioPerformance, song, trioOptions: r.trioOptions, atMs: args.seekAtMs, runs: 1 });
-          if (round > 0) samples[i].push(m.medianMs);
-        });
-      }
-      runs.forEach((r, i) => {
-        const sorted = [...samples[i]].sort((a, b) => a - b);
-        report.seek.push({ song: name, run: r.run, atMs: Math.min(args.seekAtMs, song.durationMs), runs: sorted.length,
-          medianMs: sorted[Math.floor(sorted.length / 2)], samplesMs: samples[i] });
-      });
-    }
+    if (isReal && song.durationMs >= args.seekAtMs) timeSeeks(report, name, song, runs, args.seekAtMs);
   }
-  const confTable = ['| song | samples | p05 | p25 | p50 | p75 | p95 | >.05 | >.2 | >.5 | >.7 | segments |', '|---|---|---|---|---|---|---|---|---|---|---|---|',
-    ...report.songs.map(s => { const c = s.confidence; return `| ${s.name} | ${c.samples} | ${fmt(c.p05, 3)} | ${fmt(c.p25, 3)} | ${fmt(c.p50, 3)} | ${fmt(c.p75, 3)} | ${fmt(c.p95, 3)} | ${fmt(c.above05, 3)} | ${fmt(c.above20, 3)} | ${fmt(c.above50, 3)} | ${fmt(c.above70, 3)} | ${c.segmentCount} |`; })].join('\n');
-  const seekTable = report.seek.length ? ['| song | run | seek to ms | median ms | samples ms |', '|---|---|---|---|---|',
-    ...report.seek.map(s => `| ${s.song} | ${s.run} | ${s.atMs} | ${fmt(s.medianMs, 1)} | ${s.samplesMs.map(v => v.toFixed(1)).join(', ')} |`)].join('\n') : '(no real song: seek timing not measured)';
+  // A live grid for the whole seek: what groove mode costs when it is on.
+  const long = trioSongInputs(gridSong({ bpm: 120, bars: Math.ceil(args.seekAtMs / 2000) + 8, confidence: .9, build: true }));
+  timeSeeks(report, 'four-120-long (live grid)', long, runs, args.seekAtMs);
+  const confTable = ['| song | freeTime | samples | p05 | p25 | p50 | p75 | p95 | >.05 | >.2 | >.5 | >.7 | segments | segment conf p25 / p50 / p75 (ignoring freeTime) |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|',
+    ...report.songs.map(s => { const c = s.confidence, r = c.segmentConfidence; return `| ${s.name} | ${c.freeTime} | ${c.samples} | ${fmt(c.p05, 3)} | ${fmt(c.p25, 3)} | ${fmt(c.p50, 3)} | ${fmt(c.p75, 3)} | ${fmt(c.p95, 3)} | ${fmt(c.above05, 3)} | ${fmt(c.above20, 3)} | ${fmt(c.above50, 3)} | ${fmt(c.above70, 3)} | ${c.segmentCount} | ${fmt(r.p25, 3)} / ${fmt(r.p50, 3)} / ${fmt(r.p75, 3)} |`; })].join('\n');
+  const seekTable = ['| song | run | seek to ms | min ms | median ms | samples ms |', '|---|---|---|---|---|---|',
+    ...report.seek.map(s => `| ${s.song} | ${s.run} | ${s.atMs} | ${fmt(s.minMs, 1)} | ${fmt(s.medianMs, 1)} | ${s.samplesMs.map(v => v.toFixed(0)).join(', ')} |`)].join('\n');
   const md = `# Trio sync review\n\n${report.scope}\n\n## Grid confidence (SongBeatTransport, every 250 ms)\n\n${confTable}\n\n## Sync table\n\n${syncTable(report.rows)}\n\n## Cold seek rebuild\n\n${seekTable}\n`;
   await fs.writeFile(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
   await fs.writeFile(path.join(out, 'sync-table.md'), md);
