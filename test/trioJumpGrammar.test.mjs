@@ -110,6 +110,48 @@ test('a lead note air jump never swallows a grammar take-off', () => {
   assert.ok(airJumps <= reactive.airJumps);
 });
 
+test('a grid that drops out and returns: plain kicks in the gap, the grammar on either side', () => {
+  for (const bpm of [120, 174]) {
+    const data = gridSong({ bpm, bars: 48 });
+    const p = 60000 / bpm;
+    data.localTempo = [{ tMs: 0, beatPeriodMs: p, confidence: .9, firstBeatMs: 0, phaseConfidence: .9 },
+      { tMs: 30000, beatPeriodMs: p, confidence: .04, firstBeatMs: 30000, phaseConfidence: .9 },
+      { tMs: 50000, beatPeriodMs: p, confidence: .9, firstBeatMs: 50000, phaseConfidence: .9 }];
+    const song = trioSongInputs(data);
+    const calls = [];
+    const onKick = JumpController.prototype.onKick;
+    JumpController.prototype.onKick = function (evt, opts) { calls.push({ t: evt.tMs, opts }); return onKick.call(this, evt, opts); };
+    let run;
+    try { run = play(song); } finally { JumpController.prototype.onKick = onKick; }
+    const { trio, launches, landings } = run;
+    const g = trio.groove;
+    const roles = [...g.role];
+    assert.ok(roles.includes(KickRole.LEGACY) && roles.includes(KickRole.LAUNCH), `${bpm}: both paths run`);
+    for (let i = 0; i < roles.length; i++) {
+      const t = trio.kicks[i].tMs;
+      if (t >= 30000 && t < 50000) assert.equal(roles[i], KickRole.LEGACY, `${bpm}: kick at ${t} in the gap is today's`);
+    }
+    // Kicks in the gap call today's onKick with no options.
+    const gap = calls.filter(c => c.t >= 30000 && c.t < 50000);
+    assert.ok(gap.length > 0 && gap.every(c => c.opts == null), `${bpm}: plain onKick in the gap`);
+    // Every flagged take-off happens, every landing is on a kick, no NaN.
+    for (const t of g.launchTimes) assert.ok(launches.includes(t), `${bpm}: flagged take-off at ${t} happens`);
+    const kicks = trio.kicks.map(e => e.tMs);
+    for (const t of landings) assert.ok(Math.min(...kicks.map(k => Math.abs(k - t))) <= 1200 + STEP, `${bpm}: landing near a kick`);
+    for (const t of landings.filter(t => t < 30000 || t > 51400)) {
+      assert.ok(Math.min(...kicks.map(k => Math.abs(k - t))) <= STEP + 1e-6, `${bpm}: grammar landing at ${t} on a kick`);
+    }
+    assert.ok(Number.isFinite(trio.midio.y) && Number.isFinite(trio.midio.scaleY));
+    // Cold seek across both transitions.
+    for (const t of [29990, 31234, 49990, 50600, 52345]) {
+      const live = trioFor(song); for (let k = 1; k * STEP <= t; k++) live.update(k * STEP);
+      const cold = trioFor(song); cold.seek(Math.floor(t / STEP) * STEP);
+      assert.deepStrictEqual(cold.pose(), live.pose(), `${bpm}: @ ${t}`);
+      assert.equal(cold.jump.jumpStartMs, live.jump.jumpStartMs);
+    }
+  }
+});
+
 test('at 174 bpm no flagged take-off is ghosted by the halftime rule', () => {
   const song = songs['four-174'];
   const { trio, launches, ghosts } = play(song);

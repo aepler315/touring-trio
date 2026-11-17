@@ -468,7 +468,8 @@ V:/Development/touring-trio-base --before-touring --audio <scratch>/anthem.wav
 
 ## M2: metrical jump grammar for Midio
 
-Commits `67e5652` and `5dfaca6` on `feat/groove-lock`, from `9e9cc76`. The
+Commits `67e5652`, `5dfaca6` and the follow-up after this record (the
+legacy-landing bound and its test) on `feat/groove-lock`, from `9e9cc76`. The
 baseline ("before") is again `origin/main` `0b95b77` at
 `V:/Development/touring-trio-base`, so before/target comparisons include M1.
 
@@ -484,7 +485,11 @@ baseline ("before") is again `origin/main` `0b95b77` at
 
   It is built in the TrioPerformance constructor from immutable data (its own
   `GridAnchor`, the same kick list `setKickTimes` gets) and is never rebuilt by
-  seek. A song whose grid is never live (free time, confidence ≤ .05 throughout)
+  seek. After a `LEGACY` kick, the grammar treats Midio as airborne until the
+  latest point today's jump can land: the first kick at least 320 ms on, and
+  never later than 1320 ms (JumpController's 120 ms retarget fall, 200 ms
+  landing floor and D_MAX). A flagged take-off therefore never finds him still
+  in the air when the grid returns. A song whose grid is never live (free time, confidence ≤ .05 throughout)
   keeps no map. Formulas, as built:
   - `pos` is the felt beat in the bar, from the kick's nearest beat. A kick is
     `onGrid` when `|phase01 − round(phase01)| < .12`.
@@ -550,7 +555,8 @@ between groove and reactive also still pass.
 ### Sync table: baseline (`0b95b77`) vs M2 groove (Midio)
 
 Source: `.smoke/m2-sync-final/sync-table.md`, at `5dfaca6`. Every
-`target-reactive` row equals its `before` row.
+`target-reactive` row equals its `before` row: all 11 songs, every character
+and every field, compared programmatically in `report.json`.
 
 | song | grounded % before → M2 | tricks/min | jumps/min | downbeat ratio | offset ms | BAS | land on kick % |
 |---|---|---|---|---|---|---|---|
@@ -592,6 +598,13 @@ What these numbers say:
 - Companions: Broshi's echo hop answers Midio's landings, which now fall on
   the 1 and 3, so his downbeat ratio drops (four-120 1.48 at M1 → .59) while
   his BAS rises slightly (.163 → .183). Midasus is unchanged.
+- **Broshi's take-off crouch** (`Broshi.js`, fired when Midio leaves the
+  ground) now appears, as the plan predicted. On a 64 s four-on-the-floor
+  fixture at 120 bpm it fires 63 times in groove and once in reactive, where
+  Midio never touches down.
+- `JumpController.anticipatingLaunch` and `pendingGhostKick` would now fire
+  before stomp kicks too, but nothing in `src/` outside JumpController reads
+  them (grep).
 
 ### Accent at the landing vs at the launch (measured before choosing)
 
@@ -617,7 +630,7 @@ and M5's tier-1 powder are both keyed on landings. Launching on the 1 puts the
 impact on the 2 and the 4 whenever the bar phase is right. The plan's literal
 reading only scores better when the analysis bar phase is wrong by an odd beat.
 
-### Tests (`test/trioJumpGrammar.test.mjs`, 16 tests)
+### Tests (`test/trioJumpGrammar.test.mjs`, 17 tests)
 
 Every item from the plan is covered:
 
@@ -649,6 +662,17 @@ Added beyond the plan:
 - GrooveMap is not rebuilt by seek; the launch-scored variant takes off on the
   1 and 3
 - a lead-note air jump never swallows a grammar take-off
+- a grid that drops out (conf .9 → .04 → .9, at 120 and 174 bpm):
+  - every kick in the gap is LEGACY and calls `onKick` with no options
+  - every flagged take-off happens
+  - grammar landings are on kicks
+  - no NaN
+  - cold seek equals continuous play across both transitions
+
+  This test also passes on GrooveMap without the legacy-landing bound: on this
+  fixture, today's jumps land on the next kick before any grammar take-off. The
+  bound is defensive. It covers a retargeted legacy jump (landing up to 1320 ms
+  on), which the fixture does not produce.
 
 `test/trioGridAnchor.test.mjs` changed in one place. The off-beat echo
 fixture keeps a closed hat on every beat. With all kicks on the "and" and no
@@ -809,7 +833,11 @@ Honest viewing:
    bar parity is approximate.
 7. **A lead-note air jump is skipped** when a grammar take-off is due within
    1200 ms. It was not in the plan. Without it, an air jump can still be in
-   the air at a flagged kick and the take-off is lost (test).
+   the air at a flagged kick and the take-off is lost (test). The guard also
+   applies to a lead in a non-live stretch that ends within 1200 ms of a
+   grammar take-off. That is the one place where a non-live stretch differs
+   from today's behaviour. A song that is never live keeps no map, so the
+   guard is off there.
 8. **The ">170 bpm, every other eligible position" rule is not built.** The
    tactus fold keeps the felt beat at or below 150 bpm, so it would never
    fire. A 174 bpm song already jumps once per two felt beats, flying over one
@@ -835,12 +863,12 @@ All checks ran at `5dfaca6` unless the row says otherwise.
 
 | check | result |
 |---|---|
-| `node --test test/trioJumpGrammar.test.mjs` | 16/16 pass |
-| trio suites (trioJumpGrammar, trioGridAnchor, touringTrioPerformers, Art, Review, vibeEnsemble, touringGroundPresentation, midioVisibility, simulationLerpState) | 70/70 pass at `67e5652`; 41/41 for the three core files after `5dfaca6` |
+| `node --test test/trioJumpGrammar.test.mjs` | 17/17 pass (final code) |
+| trio suites (trioJumpGrammar, trioGridAnchor, touringTrioPerformers, Art, Review, vibeEnsemble, touringGroundPresentation, midioVisibility, simulationLerpState) | 71/71 pass on the final code |
 | other suites touching Simulation (15 files) | 118/118 pass at `67e5652` |
 | new tests against the `9e9cc76` sim files | fail as listed above |
 | reactive golden digests (M1) | unchanged (pass) |
-| `npm test` (Node 24.22.2) | 5996 tests: 5975 pass, 1 fail, 20 skipped. The one failure is the known shot-planner 50 ms timing gate (619.6 ms under load); `test/shotPlanner.test.mjs` passed 28/28 on two reruns. Log: `.smoke/m2-full-tests.log` |
+| `npm test` (Node 24.22.2, at `5dfaca6`, before the legacy-landing bound) | 5996 tests: 5975 pass, 1 fail, 20 skipped. The one failure is the known shot-planner 50 ms timing gate (619.6 ms under load); `test/shotPlanner.test.mjs` passed 28/28 on two reruns. Log: `.smoke/m2-full-tests.log` |
 | `npm run lint` | clean |
 | `npm run check:modules` (Node 24.22.2) | 506 modules parse and link |
 | `npm --prefix ridgeview test` (Node 24.22.2) | 26/26 pass |

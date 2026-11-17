@@ -81,6 +81,11 @@ export const STOMP_BASE = .12;
 const STOMP_DOWNBEAT_MUL = 1.4;
 export const COIL_MAX_MS = 120;
 const COIL_PERIOD_FRACTION = .25;
+// Bounds on where a jump started by today's onKick (a LEGACY kick) lands:
+// JumpController's retarget fall (120 ms) plus its landing floor (200 ms),
+// and that fall plus D_MAX.
+const LEGACY_LAND_MIN_MS = 320;
+const LEGACY_LAND_MAX_MS = 120 + D_MAX;
 
 /** Metric weight of felt beat `pos` in a bar of `numerator`, tempered by the
  * analysis' downbeat confidence (pos 0 only; the other weights are fixed). */
@@ -194,18 +199,27 @@ export class GrooveMap {
       hot[i] = this.intensity[at] > HOT_INTENSITY && 60000 / period[i] < HOT_MAX_BPM ? 1 : 0;
     }
     // The schedule, simulated forward exactly as JumpController will run it.
-    let lastLaunchMs = -Infinity, landIdx = -1, airUntil = -1, lastTrickMs = -Infinity;
+    let lastLaunchMs = -Infinity, landIdx = -1, airUntil = -1, lastTrickMs = -Infinity, legacyUntilMs = -Infinity;
     let launches = 0, grammar = 0, tricks = 0;
     for (let i = 0; i < n; i++) {
       const t = times[i];
       if (!live[i]) {
-        // Today's onKick owns this kick and usually launches on it; the
-        // grammar resumes with no landing it can rely on.
-        this.role[i] = KickRole.LEGACY; landIdx = -1; airUntil = -1; lastLaunchMs = t;
+        // Today's onKick owns this kick and may launch (or retarget) on it.
+        // Its jump lands no later than the first kick LEGACY_LAND_MIN_MS
+        // after it (a retarget's 120 ms fall plus the 200 ms landing floor),
+        // and never more than LEGACY_LAND_MAX_MS after it (D_MAX plus that
+        // fall). Until then the grammar treats him as airborne, so no
+        // take-off it flags can find him still in the air.
+        this.role[i] = KickRole.LEGACY; landIdx = -1; lastLaunchMs = t;
+        let k = i + 1;
+        while (k < n && times[k] - t < LEGACY_LAND_MIN_MS) k++;
+        legacyUntilMs = k < n ? Math.min(times[k], t + LEGACY_LAND_MAX_MS) : t + LEGACY_LAND_MAX_MS;
+        airUntil = -1;
         continue;
       }
       grammar++;
-      if (i < airUntil) { this.role[i] = KickRole.AIR; continue; }
+      if (i < airUntil || t < legacyUntilMs) { this.role[i] = KickRole.AIR; continue; }
+      if (t === legacyUntilMs) landIdx = i;
       const landing = i === landIdx;
       const j = target[i];
       const minBeats = hot[i] ? LAUNCH_MIN_BEATS_HOT : LAUNCH_MIN_BEATS;
