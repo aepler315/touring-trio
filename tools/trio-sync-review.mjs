@@ -112,11 +112,11 @@ export async function readTruth(entry) {
 }
 
 export function syncTable(rows) {
-  const header = '| song | run | char | BAS | offset ms | cov70 | R (clock) | θ−truth ms | truth R | downbeat | db src | grounded % | tricks/min |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|';
+  const header = '| song | run | char | BAS | offset ms | cov70 | R (clock) | θ−truth ms | truth R | downbeat | db src | grounded % | tricks/min | jumps/min | land on kick % |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|';
   const lines = [];
   for (const row of rows) for (const [name, c] of Object.entries(row.score.characters)) {
     const db = c.downbeatRatio != null ? fmt(c.downbeatRatio, 2) : c.downbeatRatioRaw != null ? `(${fmt(c.downbeatRatioRaw, 2)})` : '–';
-    lines.push(`| ${row.song} | ${row.run} | ${name} | ${fmt(c.bas, 3)} | ${fmt(c.offsetMs, 1)} | ${fmt(c.coverage70, 3)} | ${fmt(c.phaseLockR, 3)} | ${fmt(c.truthOffsetMs, 1)} | ${fmt(c.truthR, 3)} | ${db} | ${c.downbeatSource ?? ''} | ${name === 'midio' ? fmt(c.groundedKickPct, 1) : ''} | ${name === 'midio' ? fmt(c.tricksPerMin, 1) : ''} |`);
+    lines.push(`| ${row.song} | ${row.run} | ${name} | ${fmt(c.bas, 3)} | ${fmt(c.offsetMs, 1)} | ${fmt(c.coverage70, 3)} | ${fmt(c.phaseLockR, 3)} | ${fmt(c.truthOffsetMs, 1)} | ${fmt(c.truthR, 3)} | ${db} | ${c.downbeatSource ?? ''} | ${name === 'midio' ? fmt(c.groundedKickPct, 1) : ''} | ${name === 'midio' ? fmt(c.tricksPerMin, 1) : ''} | ${name === 'midio' ? fmt(c.jumpsPerMin, 1) : ''} | ${name === 'midio' ? fmt(c.landOnKickPct, 1) : ''} |`);
   }
   return [header, ...lines].join('\n');
 }

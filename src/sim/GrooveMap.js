@@ -25,6 +25,8 @@
 //   w'       metric weight, the downbeat tempered by downbeatConfidence:
 //            pos 0 gets lerp(.7, 1, dc) (pos 2 is .7 in 4/4), so a bar phase
 //            the analysis is unsure of softens to "either strong beat"
+//   vel      the kick's velocity / the song's p90 kick velocity, capped at 1
+//            (not in the plan: analysed velocities are scaled per song)
 //   accent   quantizeJumpVel(vel) * w'[pos] * (onGrid ? 1 : .6), with vel
 //            floored at .8 x the loudest kick within half a bar (not in the
 //            plan: analysed kick velocities scatter, see the M2 record)
@@ -40,7 +42,7 @@
 //   trick    a launch landing on pos 0 with that kick's vel > .8, at least
 //            max(2 bars, 10 s) after the previous trick; the hot and fire
 //            trick pools open only when that bar % 8 is 0 or 1
-//   stomp    A = .12 * quantizeJumpVel(vel) * (pos == 0 ? 1.4 : 1)
+//   stomp    A = .12 * quantizeJumpVel(vel) * (pos == 0 ? 1.4 : 1), relative vel
 import { GridAnchor } from './GridAnchor.js';
 import { quantizeJumpVel, D_MIN, D_MAX } from './JumpController.js';
 import { clamp01, lerp } from '../utils/math.js';
@@ -57,6 +59,7 @@ const ON_GRID_TOL = .12;
 const OFF_GRID_MUL = .6;
 const PULSE_WINDOW_MS = 70;
 const BAR_VEL_FLOOR = .8;
+const VEL_REFERENCE_QUANTILE = .9;
 const ENERGY_SAMPLES_PER_BAR = 8;
 const THRESHOLD_CALM = .65, THRESHOLD_HOT = .3;
 const LAUNCH_MIN_BEATS = 2, LAUNCH_MIN_BEATS_HOT = 1;
@@ -109,6 +112,14 @@ export class GrooveMap {
     this.accentAt = accentAt === 'launch' ? 'launch' : 'landing';
     this.downbeatConfidence = Number.isFinite(downbeatConfidence) ? downbeatConfidence : .5;
     const times = this.times = Float64Array.from(kicks, k => k.tMs);
+    // Kick velocity relative to the song: analysed velocities are scaled per
+    // song (a steady groove's kicks can sit at .3-.5), so the plan's absolute
+    // tiers would leave most songs below every launch threshold. vel / p90
+    // of the song's kicks, capped at 1, is what the tiers read.
+    const sortedVel = Array.from(kicks, k => k.vel).sort((a, b) => a - b);
+    const velRef = sortedVel.length ? sortedVel[Math.floor(VEL_REFERENCE_QUANTILE * (sortedVel.length - 1))] : 1;
+    const vel = this.vel = Float64Array.from(kicks, k => velRef > 0 ? Math.min(1, k.vel / velRef) : 1);
+    this.velReference = velRef;
     this.role = new Uint8Array(n);
     this.landIdx = new Int32Array(n).fill(-1);
     this.trickOk = new Uint8Array(n);
@@ -162,9 +173,9 @@ export class GrooveMap {
       if (wHi < i) wHi = i;
       while (wHi + 1 < n && times[wHi + 1] <= times[i] + half) wHi++;
       let loud = 0;
-      for (let k = wLo; k <= wHi; k++) if (kicks[k].vel > loud) loud = kicks[k].vel;
-      const vel = Math.max(kicks[i].vel, BAR_VEL_FLOOR * loud);
-      this.accent[i] = quantizeJumpVel(vel) * metricWeight(pos, num, this.downbeatConfidence) * (onGrid[i] ? 1 : OFF_GRID_MUL);
+      for (let k = wLo; k <= wHi; k++) if (vel[k] > loud) loud = vel[k];
+      const accentVel = Math.max(vel[i], BAR_VEL_FLOOR * loud);
+      this.accent[i] = quantizeJumpVel(accentVel) * metricWeight(pos, num, this.downbeatConfidence) * (onGrid[i] ? 1 : OFF_GRID_MUL);
       this.intensity[i] = barIntensity(a.anchorMs, bar, num, b.periodMs);
     }
     // Every kick's candidate jump: it lands on the first kick at least D_MIN
@@ -213,7 +224,7 @@ export class GrooveMap {
         airUntil = j; landIdx = j; lastLaunchMs = t;
         const at = this.accentAt === 'landing' ? j : i;
         const barMs = period[at] * numer[at];
-        if (this.pos[at] === 0 && kicks[at].vel > TRICK_VEL
+        if (this.pos[at] === 0 && vel[at] > TRICK_VEL
           && times[at] - lastTrickMs >= Math.max(TRICK_MIN_BARS * barMs, TRICK_MIN_GAP_MS)) {
           this.trickOk[i] = 1; tricks++;
           this.heatOpen[i] = ((this.bar[at] % HEAT_BAR_PERIOD) + HEAT_BAR_PERIOD) % HEAT_BAR_PERIOD < HEAT_OPEN_BARS ? 1 : 0;
@@ -221,7 +232,7 @@ export class GrooveMap {
         }
       } else {
         this.role[i] = landing ? KickRole.LAND : KickRole.STOMP;
-        if (!landing) this.stompAmp[i] = STOMP_BASE * quantizeJumpVel(kicks[i].vel) * (this.pos[i] === 0 ? STOMP_DOWNBEAT_MUL : 1);
+        if (!landing) this.stompAmp[i] = STOMP_BASE * quantizeJumpVel(vel[i]) * (this.pos[i] === 0 ? STOMP_DOWNBEAT_MUL : 1);
       }
     }
     this.grammarKicks = grammar;

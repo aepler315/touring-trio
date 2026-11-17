@@ -39,8 +39,9 @@
 //                (each character's ANCHOR_OFFSET pocket included).
 //   truthR       phase lock against the true beat.
 // and per song truthBarPhase: where the true downbeats fall on the felt bar.
-// Midio only: groundedKickPct (steps on the floor while kicks are sounding)
-// and tricksPerMin.
+// Midio only: groundedKickPct (steps on the floor while kicks are sounding),
+// tricksPerMin, jumpsPerMin (take-offs, landing-tie relaunches included) and
+// landOnKickPct (landings within one step of a kick).
 import { Conductor } from '../core/Conductor.js';
 import { ParamBus } from '../core/ParamBus.js';
 import { SongBeatTransport } from '../sim/SongBeatTransport.js';
@@ -216,7 +217,8 @@ export function scoreTrioSync({ TrioPerformance, song, trioOptions = {}, fromMs 
   const gridded = new Uint8Array(n);
   const chars = ['midio', 'broshi', 'midasus'].map(() => ({ y: new Float64Array(n), scaleY: new Float64Array(n), theta: new Float64Array(n) }));
   const airborne = new Uint8Array(n);
-  let tricks = 0, lastTrick = null;
+  let tricks = 0, lastTrick = null, jumps = 0, lastJumpStart = null;
+  const landings = [];
   const gridBeats = [];
   let prevBeat = null;
   const sample = (k, t) => {
@@ -238,6 +240,11 @@ export function scoreTrioSync({ TrioPerformance, song, trioOptions = {}, fromMs 
     chars[1].y[k] = b.hopY; chars[1].scaleY[k] = b.squashY; chars[1].theta[k] = trio.ensemble.phase(1);
     chars[2].y[k] = -f.p.y; chars[2].scaleY[k] = 1; chars[2].theta[k] = trio.ensemble.phase(2);
     airborne[k] = trio.jump.airborne ? 1 : 0;
+    if (t >= fromMs) {
+      if (trio.jump.airborne && trio.jump.jumpStartMs !== lastJumpStart) jumps++;
+      if (trio.jump.pendingLanding) landings.push(t);
+    }
+    lastJumpStart = trio.jump.airborne ? trio.jump.jumpStartMs : null;
     const trick = trio.performer.trick;
     if (trick && trick !== lastTrick && t >= fromMs) tricks++;
     lastTrick = trick;
@@ -288,6 +295,14 @@ export function scoreTrioSync({ TrioPerformance, song, trioOptions = {}, fromMs 
   const minutes = Math.max(1e-9, (toMs - fromMs) / 60000);
   out.midio.groundedKickPct = inKick ? 100 * grounded / inKick : null;
   out.midio.tricksPerMin = tricks / minutes;
+  out.midio.jumpsPerMin = jumps / minutes;
+  let onKick = 0, ki = 0;
+  for (const t of landings) {
+    while (ki + 1 < kicks.length && kicks[ki + 1] <= t) ki++;
+    const d = Math.min(Math.abs(t - (kicks[ki] ?? Infinity)), Math.abs((kicks[ki + 1] ?? Infinity) - t));
+    if (d <= stepMs + 1e-6) onKick++;
+  }
+  out.midio.landOnKickPct = landings.length ? 100 * onKick / landings.length : null;
   return { durationMs: toMs, fromMs, steps, gridBeats: beats.length, kickSectionSteps: inKick, characters: out,
     downbeatConfidence, downbeatSource, truth: tg, truthBarPhase };
 }

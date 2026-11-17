@@ -81,7 +81,9 @@ export function gridSong({ bpm = 120, numerator = 4, bars = 32, confidence = .9,
 /** The fixture set the sync instrument and its tests share. */
 export function syncFixtures() {
   return {
+    'four-90': gridSong({ bpm: 90, numerator: 4, bars: 32 }),
     'four-120': gridSong({ bpm: 120, numerator: 4, bars: 48, build: true }),
+    'four-174': gridSong({ bpm: 174, numerator: 4, bars: 48 }),
     'one-three-120': gridSong({ bpm: 120, numerator: 4, kicks: 'oneThree', bars: 48 }),
     'waltz-150': gridSong({ bpm: 150, numerator: 3, kicks: 'waltz', bars: 64 }),
     'drift-112': gridSong({ bpm: 112, numerator: 4, drift: true, bars: 48 }),

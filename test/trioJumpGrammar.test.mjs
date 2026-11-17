@@ -210,7 +210,8 @@ test('he coils into each take-off, deepest at the kick, and stomps deeper on the
   // Stomps: the plan's 1.4x on the 1.
   for (let i = 0; i < g.role.length; i++) {
     if (g.role[i] !== KickRole.STOMP) continue;
-    const want = .12 * quantizeJumpVel(trio.kicks[i].vel) * (g.pos[i] === 0 ? 1.4 : 1);
+    assert.ok(Math.abs(g.vel[i] - Math.min(1, trio.kicks[i].vel / g.velReference)) < 1e-12, 'velocity relative to the song');
+    const want = .12 * quantizeJumpVel(g.vel[i]) * (g.pos[i] === 0 ? 1.4 : 1);
     assert.ok(Math.abs(g.stompAmp[i] - want) < 1e-12);
   }
   // The pose on a grounded kick (four-120 has a few at the song's edges).
