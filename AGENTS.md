@@ -9,8 +9,10 @@ not turn the product back into a landscape viewer. The water-level side view sta
 fixed, and heard time controls horizontal travel. Keep scenery and physical support
 separate, while using one shared support curve for bodies and the foreground mesh.
 The musical Dancing Ridge is also output-resolution; real mountain silhouettes,
-nearer spurs and foothills remain pixelated. Preserve their occlusion and the
-completed ridge's water reflection; see [the ridge layer](docs/touring-trio-full-resolution-ridge.md).
+their snowpack and foothills remain pixelated. Preserve the foothills' occlusion
+and the completed ridge's water reflection; see [the ridge layer](docs/touring-trio-full-resolution-ridge.md)
+and [ridge, needles and snow](docs/touring-trio-ridge-snow.md). Spur wedges and
+per-station facets are no longer painted.
 The current background pans a song-selected baked real-range skyline in the pixel pass,
 with procedural scenery only on failed or late loading. It prepares no DEM or
 terrain GPU scene and allocates no mountain strip bitmaps for the real backdrop. `touringScene=0` is an inherited engineering comparison, not another product
