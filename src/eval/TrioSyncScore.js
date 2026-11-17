@@ -7,6 +7,10 @@
 // --before) against today's on identical analysis data. The song grid comes
 // from this checkout's SongBeatTransport, built the way Simulation builds it.
 //
+// The song beat is the felt beat GridAnchor gives the trio: the analysis
+// grid folded by one octave factor into 75-150 bpm, so a double-time grid is
+// scored against the beat a listener taps, for every checkout alike.
+//
 // Per character:
 //   bas          mean over grid beats of exp(-d^2 / (2*50^2)), d = distance
 //                from the beat to the nearest visual beat. Visual beats are
@@ -23,6 +27,7 @@
 import { Conductor } from '../core/Conductor.js';
 import { ParamBus } from '../core/ParamBus.js';
 import { SongBeatTransport } from '../sim/SongBeatTransport.js';
+import { GridAnchor } from '../sim/GridAnchor.js';
 
 export const SYNC_STEP_MS = 1000 / 120;
 const TWO_PI = Math.PI * 2;
@@ -170,6 +175,7 @@ function characterScore({ times, y, scaleY, theta, songPhase, gridded, gridBeats
 export function scoreTrioSync({ TrioPerformance, song, trioOptions = {}, fromMs = 2000, toMs = song.durationMs,
   stepMs = SYNC_STEP_MS } = {}) {
   const transport = songTransport(song);
+  const felt = new GridAnchor(transport);
   const trio = new TrioPerformance({ ...song, paramBus: new ParamBus(), songBeat: transport, ...trioOptions });
   const steps = Math.floor(toMs / stepMs);
   const n = steps + 1;
@@ -178,15 +184,15 @@ export function scoreTrioSync({ TrioPerformance, song, trioOptions = {}, fromMs 
   const chars = ['midio', 'broshi', 'midasus'].map(() => ({ y: new Float64Array(n), scaleY: new Float64Array(n), theta: new Float64Array(n) }));
   const airborne = new Uint8Array(n);
   let tricks = 0, lastTrick = null;
-  const snap = {};
   const gridBeats = [];
   let prevBeat = null;
   const sample = (k, t) => {
     times[k] = t;
-    const s = transport.writeSnapshot(t, snap);
+    const s = felt.update(t).beat;
+    const freeTime = transport.freeTime;
     songPhase[k] = s.phase01;
-    gridded[k] = s.freeTime ? 0 : 1;
-    if (!s.freeTime && prevBeat !== null && s.beatIndex !== prevBeat && t >= fromMs) {
+    gridded[k] = freeTime ? 0 : 1;
+    if (!freeTime && prevBeat !== null && s.beatIndex !== prevBeat && t >= fromMs) {
       gridBeats.push({ tMs: t - s.phase01 * s.periodMs, k: Math.round((t - s.phase01 * s.periodMs) / stepMs),
         periodMs: s.periodMs, downbeat: ((s.beatIndex % s.numerator) + s.numerator) % s.numerator === 0 });
     }

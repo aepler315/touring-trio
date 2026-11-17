@@ -237,11 +237,13 @@ test('cold seek deep-equals continuous play for phases, swell and Broshi', () =>
   }
 });
 
-test('the tactus fold keeps the grid phase and only moves periods by octaves', () => {
+test('the tactus fold keeps the grid phase and moves periods by one song-level octave', () => {
   assert.equal(tactusFactor(500), 1);
-  assert.equal(tactusFactor(245.99), 2, 'a double-time grid is danced at half speed');
-  assert.equal(tactusFactor(1000.02), .5, 'a half-time grid is danced at double speed');
-  assert.equal(tactusFactor(1000), 1);
+  assert.equal(tactusFactor(245.99), 2, 'a double-time grid (244 bpm) is danced at 122');
+  assert.equal(tactusFactor(234.4), 2, 'a 256 bpm grid is danced at 128');
+  assert.equal(tactusFactor(1000.02), .5, 'a half-time grid (60 bpm) is danced at 120');
+  assert.equal(tactusFactor(999.89), .5);
+  assert.equal(tactusFactor(800), 1);
   const data = gridSong({ bpm: 244, bars: 32, confidence: .6 });
   const g = new GridAnchor(transportFor(data));
   g.update(10000);
@@ -249,6 +251,13 @@ test('the tactus fold keeps the grid phase and only moves periods by octaves', (
   // The folded beat lands on the grid's even beats.
   const snap = transportFor(data).snapshotAt(10000);
   assert.equal(g.beat.beatIndex, Math.floor(snap.beatIndex / 2));
+  // One factor per song: a tempo map straddling an octave edge never flips.
+  const edge = gridSong({ bpm: 60000 / 795, drift: true, bars: 48, confidence: .8 });
+  const ge = new GridAnchor(transportFor(edge));
+  assert.ok(ge.transport.segments.some(s => s.beatPeriodMs > 800) && ge.transport.segments.some(s => s.beatPeriodMs < 800), 'the fixture straddles 800 ms');
+  const factors = new Set();
+  for (let t = 0; t < edge.durationMs; t += 500) factors.add(ge.update(t).periodMs / ge.beat.gridPeriodMs);
+  assert.equal(factors.size, 1, `one fold factor for the song (${[...factors]})`);
 });
 
 test('adopting the whole-song analysis rebuilds the Simulation, so the opening grid cannot go stale', () => {

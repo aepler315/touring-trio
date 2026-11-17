@@ -116,14 +116,19 @@ export async function main(argv = process.argv.slice(2)) {
   await fs.mkdir(path.dirname(out), { recursive: true });
   await fs.mkdir(out);
   const songs = Object.entries(syncFixtures()).map(([name, data]) => ({ name, song: trioSongInputs(data) }));
-  let real = null;
-  if (args.analysis) real = JSON.parse(await fs.readFile(path.resolve(args.analysis), 'utf8'));
-  else if (!args.noAudio) {
+  // --analysis and --label take comma-separated lists (one label per dump).
+  const labels = args.label ? String(args.label).split(',') : [];
+  if (args.analysis) {
+    for (const [i, file] of String(args.analysis).split(',').entries()) {
+      const real = JSON.parse(await fs.readFile(path.resolve(file), 'utf8'));
+      songs.push({ name: labels[i] || path.basename(path.dirname(path.resolve(file))), song: songFromDump(real), real: true, wholeSong: real.wholeSong });
+    }
+  } else if (!args.noAudio) {
     console.log('analysing the real song in a headless browser…');
-    real = await dumpAnalysis(args);
+    const real = await dumpAnalysis(args);
     await fs.writeFile(path.join(out, 'analysis.json'), JSON.stringify(real));
+    songs.push({ name: labels[0] || path.basename(args.audio).replace(/\.wav$/i, '') || 'real', song: songFromDump(real), real: true, wholeSong: real.wholeSong });
   }
-  if (real) songs.push({ name: args.label || path.basename(args.analysis || args.audio).replace(/\.(json|wav)$/i, '') || 'real', song: songFromDump(real), real: true, wholeSong: real.wholeSong });
   const load = async (source) => (await import(pathToFileURL(path.join(path.resolve(source), 'src/sim/TrioPerformance.js')).href)).TrioPerformance;
   const runs = [];
   if (args.before) runs.push({ run: 'before', TrioPerformance: await load(args.before), trioOptions: {} });
@@ -141,12 +146,21 @@ export async function main(argv = process.argv.slice(2)) {
       report.rows.push({ song: name, run: r.run, score });
       console.log(`${name} ${r.run}: midio R ${fmt(score.characters.midio.phaseLockR, 3)} BAS ${fmt(score.characters.midio.bas, 3)} grounded ${fmt(score.characters.midio.groundedKickPct, 1)}% tricks ${fmt(score.characters.midio.tricksPerMin, 1)}/min`);
     }
-    if (isReal) for (const r of runs) {
-      // Interleave warm-up: the first seek pays module JIT for every run.
-      measureSeekRebuild({ TrioPerformance: r.TrioPerformance, song, trioOptions: r.trioOptions, atMs: 30000, runs: 1 });
-    }
-    if (isReal) for (const r of runs) {
-      report.seek.push({ song: name, run: r.run, ...measureSeekRebuild({ TrioPerformance: r.TrioPerformance, song, trioOptions: r.trioOptions, atMs: args.seekAtMs, runs: 5 }) });
+    if (isReal && song.durationMs >= args.seekAtMs) {
+      // Round-robin rounds so machine drift (thermals, other load) lands on
+      // every run alike; the first round is JIT warm-up and is discarded.
+      const samples = runs.map(() => []);
+      for (let round = 0; round < 10; round++) {
+        runs.forEach((r, i) => {
+          const m = measureSeekRebuild({ TrioPerformance: r.TrioPerformance, song, trioOptions: r.trioOptions, atMs: args.seekAtMs, runs: 1 });
+          if (round > 0) samples[i].push(m.medianMs);
+        });
+      }
+      runs.forEach((r, i) => {
+        const sorted = [...samples[i]].sort((a, b) => a - b);
+        report.seek.push({ song: name, run: r.run, atMs: Math.min(args.seekAtMs, song.durationMs), runs: sorted.length,
+          medianMs: sorted[Math.floor(sorted.length / 2)], samplesMs: samples[i] });
+      });
     }
   }
   const confTable = ['| song | samples | p05 | p25 | p50 | p75 | p95 | >.05 | >.2 | >.5 | >.7 | segments |', '|---|---|---|---|---|---|---|---|---|---|---|---|',

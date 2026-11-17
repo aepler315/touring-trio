@@ -11,17 +11,21 @@
 // the grid is not live and every consumer takes its pre-grid path.
 //
 // Tactus: the analyser can lock to double or half time (measured on real
-// analyses, docs/touring-trio-groove-lock.md "M1"). The trio dances to a
-// felt beat, so the anchor folds the grid period by octaves into
-// [TACTUS_MIN_MS, TACTUS_MAX_MS]. Folding keeps the grid's own beat phase:
-// a doubled period lands on the grid's even beats, counted from the bar origin.
+// analyses, docs/touring-trio-groove-lock.md "M1": 244 and 256 bpm grids for
+// ~122/128 bpm music, a 60 bpm grid for a 120 bpm groove). The trio dances to
+// a felt beat, so the anchor folds the grid period by one octave factor into
+// [TACTUS_MIN_MS, TACTUS_MAX_MS] (75-150 bpm). The factor is chosen once per
+// song from the median segment period: a per-segment choice flips between
+// octaves when a tempo map straddles an edge. Folding keeps the grid's own
+// beat phase: a doubled period lands on the grid's even beats, counted from
+// the bar origin.
 import { clamp01 } from '../utils/math.js';
 
 const TWO_PI = Math.PI * 2;
 export const ANCHOR_MIN_CONFIDENCE = 0.05;
 export const PARTIAL_TAPER_MS = 2000;
-export const TACTUS_MIN_MS = 60000 / 170;
-export const TACTUS_MAX_MS = 1000;
+export const TACTUS_MIN_MS = 400;
+export const TACTUS_MAX_MS = 800;
 
 /** Octave factor that moves a grid period into the tactus range. */
 export function tactusFactor(periodMs) {
@@ -40,6 +44,8 @@ export class GridAnchor {
     this._snap = {};
     this._scratch = {};
     this._seg = 0;
+    const periods = transport.segments.map(seg => seg.beatPeriodMs).sort((a, b) => a - b);
+    this.tactus = tactusFactor(periods[Math.floor(periods.length / 2)]);
     this._segStart = Infinity; this._segEnd = -Infinity;
     // The anchor contract EnsembleDirector reads.
     this.periodMs = 500;
@@ -66,8 +72,7 @@ export class GridAnchor {
     this._seg = i;
     this._segStart = i === 0 ? -Infinity : segs[i].tMs;
     this._segEnd = i + 1 < segs.length ? segs[i + 1].tMs : Infinity;
-    const f = tactusFactor(s.periodMs);
-    this.periodMs = s.periodMs * f;
+    this.periodMs = s.periodMs * this.tactus;
     this.anchorMs = s.anchorMs;
     this.confidence = s.freeTime ? 0 : (s.confidence || 0) * this.partialTaper(tMs);
     this.live = this.confidence > ANCHOR_MIN_CONFIDENCE;
@@ -87,7 +92,7 @@ export class GridAnchor {
     let anchorMs = this.anchorMs, periodMs = this.periodMs;
     if (!(tMs >= this._segStart && tMs < this._segEnd)) {
       const s = this.transport.writeSnapshot(tMs, this._scratch);
-      anchorMs = s.anchorMs; periodMs = s.periodMs * tactusFactor(s.periodMs);
+      anchorMs = s.anchorMs; periodMs = s.periodMs * this.tactus;
     }
     const x = (tMs - anchorMs) / periodMs;
     return TWO_PI * (x - Math.floor(x));
