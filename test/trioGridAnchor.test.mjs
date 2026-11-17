@@ -258,8 +258,14 @@ test('Broshi answers a landing on the "and" of the felt beat, and surges for one
   const onBeat = gridSong({ bpm: 120, bars: 16, confidence: .9 });
   // Kicks (and so landings) on the off-beat: the echo must still land on
   // the "and", not half a beat after the landing (which would be the beat).
+  // A closed hat stays on every beat: with no on-beat pulse at all, Midio's
+  // jump grammar (M2) rightly keeps him on the floor and there is no landing
+  // to answer.
   const offBeat = gridSong({ bpm: 120, bars: 16, confidence: .9 });
-  for (const e of offBeat.timeline) if (e.kick) e.tMs += 250;
+  for (const e of offBeat.timeline.filter(e => e.kick)) {
+    offBeat.timeline.push({ tMs: e.tMs, durMs: 30, pitch: 42, vel: .4, role: 'RHYTHM', kick: false, src: 'audio' });
+    e.tMs += 250;
+  }
   offBeat.timeline.sort((a, b) => a.tMs - b.tMs);
   for (const [name, data] of [['on-beat', onBeat], ['off-beat', offBeat]]) for (const mode of ['groove', 'reactive']) {
     if (name === 'off-beat' && mode === 'reactive') continue;

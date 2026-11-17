@@ -222,9 +222,9 @@ export function quantizeJumpVel(vel) {
  * scheduling entirely. Shared so every replica that walks the same kick
  * list agrees on which kick a given takeoff should land on.
  */
-export function nextLandingKickMs(kickTimes, takeoffMs, fromIdx = 0) {
+export function nextLandingKickMs(kickTimes, takeoffMs, fromIdx = 0, minGapMs = LANDING_MIN_GAP_MS) {
   for (let i = fromIdx; i < kickTimes.length; i++) {
-    if (kickTimes[i] - takeoffMs >= LANDING_MIN_GAP_MS) return kickTimes[i];
+    if (kickTimes[i] - takeoffMs >= minGapMs) return kickTimes[i];
   }
   return null;
 }
@@ -305,8 +305,14 @@ export class JumpController {
    * @param evt the RHYTHM/kick NoteEvent (evt.tMs is the exact musical
    *   onset; the dispatcher may not reach it until up to one sim step
    *   later)
+   * @param {object} [opts] the trio's metrical jump grammar (GrooveMap):
+   *   `noHalftime` skips the >170 bpm ghosting (the grammar already chose
+   *   this kick), `minLandGapMs` lands on the first kick at least that far
+   *   ahead instead of LANDING_MIN_GAP_MS (a full jump flies over a closer
+   *   kick), `quantizeVel` takes the height from quantizeJumpVel(vel).
+   *   Omitted, every kick behaves exactly as before.
    */
-  onKick(evt) {
+  onKick(evt, opts = null) {
     // Everything below is anchored to evt.tMs, the exact onset time — NOT
     // the caller's discretized "now". Kick-quantized jumps land almost
     // exactly when the next kick arrives, so the gap between a kick's true
@@ -320,11 +326,12 @@ export class JumpController {
     this._updateBeatPeriod(tMs);
     this._advanceKickCursor(tMs);
     this.kickCount++;
-    if (this.bpm > HIGH_BPM_HALFTIME && this.kickCount % 2 === 0) {
+    if (!opts?.noHalftime && this.bpm > HIGH_BPM_HALFTIME && this.kickCount % 2 === 0) {
       this.pendingGhostKick = { vel: evt.vel };
       return;
     }
-    this._launchOrRetarget(evt, tMs); // kicks stay inert mid-hang; only player taps force
+    if (opts) this._launchOrRetarget(evt, tMs, opts);
+    else this._launchOrRetarget(evt, tMs); // kicks stay inert mid-hang; only player taps force
   }
 
   /** Player-driven mode: kicks no longer launch jumps, but the inter-kick
@@ -415,8 +422,8 @@ export class JumpController {
     this.lastKickMs = nowMs;
   }
 
-  _launchOrRetarget(evt, nowMs, { forceTakeoff = false } = {}) {
-    const H = this.hBase * (0.6 + 0.8 * evt.vel) * this.P.live.jumpHeight;
+  _launchOrRetarget(evt, nowMs, { forceTakeoff = false, minLandGapMs = LANDING_MIN_GAP_MS, quantizeVel = false } = {}) {
+    const H = this.hBase * (0.6 + 0.8 * (quantizeVel ? quantizeJumpVel(evt.vel) : evt.vel)) * this.P.live.jumpHeight;
     // Land ON the next audible kick when one falls in range (searched
     // fresh from the cursor _advanceKickCursor just placed at THIS kick's
     // own position -- see scheduledJumpD/nextLandingKickMs above), rather
@@ -445,7 +452,7 @@ export class JumpController {
     }
 
     if (this.state === 'GROUND') {
-      const nextKickMs = nextLandingKickMs(this._kickTimes, nowMs, this._kickIdx + 1);
+      const nextKickMs = nextLandingKickMs(this._kickTimes, nowMs, this._kickIdx + 1, minLandGapMs);
       const D = scheduledJumpD(nowMs, nextKickMs, this.beatPeriodMs, this._anchor);
       this.lastLaunchVel = evt.vel;
       this._launch(nowMs, H * shortHopHeightMul(D), D);
@@ -457,7 +464,7 @@ export class JumpController {
       const r = (u - A - B) / GAMMA;
       if (r < 0.3 && !this.compress && canRetarget(nowMs, this.jumpStartMs, this.D)) {
         const retargetLaunchMs = nowMs + RETARGET_FALL_MS;
-        const nextKickMs = nextLandingKickMs(this._kickTimes, retargetLaunchMs, this._kickIdx + 1);
+        const nextKickMs = nextLandingKickMs(this._kickTimes, retargetLaunchMs, this._kickIdx + 1, minLandGapMs);
         const D = scheduledJumpD(retargetLaunchMs, nextKickMs, this.beatPeriodMs, this._anchor);
         this.compress = { startMs: nowMs, fromY: this.y, dur: RETARGET_FALL_MS };
         this._pendingLaunch = { H: H * shortHopHeightMul(D), D, vel: evt.vel };

@@ -48,6 +48,15 @@ const STOMP_DIP = 0.065; // was 0.10 -- per-beat scaleY dip
 const SKIP_DEG = 1.0;    // was an inline 1.6 -- offbeat second-harmonic skip
 const RECOIL_MS = 200;   // universal landing recoil: squash -> overshoot -> settle
 const RECOIL_AMP = 0.19; // was 0.26 -- landing squash depth
+// Metrical jump grammar (Groove Lock M2, GrooveMap): the coil before a
+// take-off and the stomp on a kick he stays grounded for. Closed-form in the
+// time to the next take-off / stomp and since the last stomp, so a cold seek
+// reproduces them exactly.
+const COIL_SQUASH = 0.10;
+const COIL_WIDEN = 0.06;
+const COIL_LEAN_DEG = -4;
+const STOMP_PREDIP = 0.06;
+const STOMP_PREDIP_MS = 40;
 
 // Calm/idle behavior (follow-up item 3): distinctly relaxed vs. energetic
 // sections, but never inert. Gated to !airborne so it never fights a trick.
@@ -104,6 +113,16 @@ export class MidioPerformer {
     this._danceStartMs = -Infinity;     // milestone victory shimmy (grounded)
     this._pirouetteStartMs = -Infinity; // hot clean landing: full ground spin
     this._lastJumpStartMs = -Infinity;  // landing-tie relaunches never un-air, but they are still new jumps
+    this._stompMs = -Infinity;          // the latest grammar stomp kick (GrooveMap) and its depth
+    this._stompAmp = 0;
+  }
+
+  /** A kick the jump grammar keeps him grounded for (GrooveMap STOMP):
+   * the landing recoil's shape at depth `amp`, anchored on the kick. */
+  onStomp(tMs, amp) {
+    if (!Number.isFinite(tMs)) return;
+    this._stompMs = tMs;
+    this._stompAmp = amp;
   }
 
   /** @param {number} [tMs] the kick's true musical onset; the flash is
@@ -151,14 +170,23 @@ export class MidioPerformer {
     }
   }
 
-  update(nowMs, dtSec, midio, jump, comboSystem, calmLevel = 0, ensemble = null, holdState = null) {
+  /** @param {object|null} [groove] the trio's jump grammar for this step
+   *  (TrioPerformance): `launchGrammar` (the latest launch kick was the
+   *  grammar's), `trickOk` / `heatOpen` for that launch, `nextLaunchMs` /
+   *  `coilMs`, `nextStompMs` / `nextStompAmp`. Null keeps the old path. */
+  update(nowMs, dtSec, midio, jump, comboSystem, calmLevel = 0, ensemble = null, holdState = null, groove = null) {
     this.modal.update(dtSec);
     const justLaunched = jump.airborne && jump.jumpStartMs !== this._lastJumpStartMs;
     if (jump.airborne) this._lastJumpStartMs = jump.jumpStartMs;
     else this._lastJumpStartMs = -Infinity;
     if (justLaunched) {
       this.modal.excite(0.8 + 1.6 * jump.lastLaunchVel);
-      const shouldTrick = jump.lastLaunchVel > TRICK_VEL_THRESHOLD || comboSystem.displayM >= TRICK_COMBO_THRESHOLD;
+      // The grammar decides tricks per launch (phrase-start landings with a
+      // cooldown); displayM is always 1 in the trio, so the old gate was
+      // launch velocity alone, on every loud kick.
+      const grammar = !!groove?.launchGrammar;
+      const shouldTrick = grammar ? groove.trickOk
+        : jump.lastLaunchVel > TRICK_VEL_THRESHOLD || comboSystem.displayM >= TRICK_COMBO_THRESHOLD;
       if (shouldTrick) {
         // Heat decides how deep into the trick book he reaches: launch
         // velocity, combo, and section energy all feed it.
@@ -167,8 +195,9 @@ export class MidioPerformer {
           0, 1.2,
         );
         const pool = [...TRICKS_BASE];
-        if (heat > HEAT_HOT) pool.push(...TRICKS_HOT);
-        if (heat > HEAT_FIRE) pool.push(...TRICKS_FIRE);
+        const heatOpen = !grammar || groove.heatOpen;
+        if (heatOpen && heat > HEAT_HOT) pool.push(...TRICKS_HOT);
+        if (heatOpen && heat > HEAT_FIRE) pool.push(...TRICKS_FIRE);
         let type = pool[Math.floor(this.rand() * pool.length)];
         if (type === this._lastTrickType) {
           type = pool[(pool.indexOf(type) + 1) % pool.length]; // never twice in a row
@@ -278,6 +307,33 @@ export class MidioPerformer {
       const recoil = -RECOIL_AMP * Math.exp(-3.2 * u) * Math.cos(Math.PI * 1.4 * u);
       midio.scaleY *= 1 + recoil;
       midio.scaleX *= 1 - recoil * 0.7;
+    }
+
+    if (groove && !jump.airborne && nowMs >= this._flourishUntilMs) {
+      // Coil: he sinks, widens and leans back into the next take-off,
+      // deepest at the kick itself.
+      const toLaunch = groove.nextLaunchMs - nowMs;
+      if (toLaunch > 0 && toLaunch <= groove.coilMs) {
+        const k = (1 - toLaunch / groove.coilMs) ** 2;
+        midio.scaleY *= 1 - COIL_SQUASH * k;
+        midio.scaleX *= 1 + COIL_WIDEN * k;
+        midio.leanDeg += COIL_LEAN_DEG * k;
+      }
+      // Stomp: a small dip into the kick (never deeper than the stomp
+      // itself, so the squash only deepens at the kick), then the landing
+      // recoil's shape at the stomp's depth.
+      const toStomp = groove.nextStompMs - nowMs;
+      if (toStomp > 0 && toStomp <= STOMP_PREDIP_MS) {
+        const k = (1 - toStomp / STOMP_PREDIP_MS) ** 2;
+        midio.scaleY *= 1 - Math.min(STOMP_PREDIP, groove.nextStompAmp) * k;
+      }
+      const sinceStomp = nowMs - this._stompMs;
+      if (sinceStomp >= 0 && sinceStomp < RECOIL_MS) {
+        const u = sinceStomp / RECOIL_MS;
+        const recoil = -this._stompAmp * Math.exp(-3.2 * u) * Math.cos(Math.PI * 1.4 * u);
+        midio.scaleY *= 1 + recoil;
+        midio.scaleX *= 1 - recoil * 0.7;
+      }
     }
 
     if (!jump.airborne && nowMs >= this._flourishUntilMs) {

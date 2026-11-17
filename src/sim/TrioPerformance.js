@@ -3,7 +3,7 @@ import { Lane } from '../core/Casting.js';
 import { Midio } from './Midio.js';
 import { Broshi } from './Broshi.js';
 import { Midasus } from './Midasus.js';
-import { JumpController } from './JumpController.js';
+import { JumpController, D_MIN, D_MAX } from './JumpController.js';
 import { MidioPerformer } from './MidioPerformer.js';
 import { EnsembleDirector } from './EnsembleDirector.js';
 import { CalmDirector } from './CalmDirector.js';
@@ -14,6 +14,7 @@ import { TrioWander, TrioGaze } from './TrioWander.js';
 import { HypeDirector, slamAt } from './HypeDirector.js';
 import { SongBeatTransport } from './SongBeatTransport.js';
 import { GridAnchor, ANCHOR_MIN_CONFIDENCE } from './GridAnchor.js';
+import { GrooveMap, KickRole } from './GrooveMap.js';
 
 const STEP = 1000 / 120;
 // Performer consumes this legacy scalar to choose its trick repertoire;
@@ -30,6 +31,10 @@ const ATLAS_DETONATE_LEAD_MS = 4000;
 // from 0 by seek): it never moves more than SWELL_GATE_SLEW_PER_S per second.
 const SWELL_CONFIDENCE_RAMP = 0.15;
 const SWELL_GATE_SLEW_PER_S = 1;
+// A grammar take-off (GrooveMap LAUNCH): the grammar already chose this kick
+// (no halftime ghosting), the jump flies over any kick closer than D_MIN to
+// land on the one GrooveMap scheduled, and its height takes the velocity tier.
+const GRAMMAR_LAUNCH = Object.freeze({ noHalftime: true, minLandGapMs: D_MIN, quantizeVel: true });
 
 export class TrioPerformance {
   constructor({ timeline = [], durationMs = 0, bpm = 120, barGrid = [], beatMetadata = null,
@@ -64,8 +69,16 @@ export class TrioPerformance {
     this.originX = stageW * .34;
     this.kicks = timeline.filter(e => e.role === 'RHYTHM' && e.kick && e.vel >= .2);
     this.leads = timeline.filter(e => e.lane === Lane.MIDIO && e.vel >= .65 && (e.pitchConfidence == null || e.pitchConfidence >= .5));
-    this.motionEvents = [...this.kicks.map(event => ({ kind: 'kick', event })), ...this.leads.map(event => ({ kind: 'lead', event }))]
+    this.motionEvents = [...this.kicks.map((event, index) => ({ kind: 'kick', event, index })), ...this.leads.map(event => ({ kind: 'lead', event }))]
       .sort((a, b) => a.event.tMs - b.event.tMs || (a.kind === 'kick' ? -1 : 1));
+    // Midio's metrical jump grammar (M2): what his body does on each kick,
+    // decided once from the analysis. Only where the grid is live; a song
+    // whose grid never goes live keeps no map and runs today's kicks.
+    const groove = this.grid ? new GrooveMap({ kicks: this.kicks, timeline, transport: this.songBeat,
+      analyzedThroughMs: this.analyzedThroughMs, energyCurves, downbeatConfidence: beatMetadata?.downbeatConfidence }) : null;
+    this.groove = groove && groove.grammarKicks > 0 ? groove : null;
+    this._grooveCtx = { launchGrammar: false, trickOk: false, heatOpen: false,
+      nextLaunchMs: Infinity, coilMs: 0, nextStompMs: Infinity, nextStompAmp: 0 };
     this.particleMul = particleMul;
     // The ground the world draws. Sharing it is what keeps the cast standing
     // on the drawn surface instead of a private copy beside it.
@@ -95,6 +108,10 @@ export class TrioPerformance {
     this.vibe = new VibeDirector(this.song.timeline);
     this.hype = new HypeDirector();
     this._swellGate = 0;
+    this._launchCursor = 0; this._stompCursor = 0;
+    const g = this._grooveCtx;
+    g.launchGrammar = g.trickOk = g.heatOpen = false;
+    g.nextLaunchMs = g.nextStompMs = Infinity; g.coilMs = g.nextStompAmp = 0;
     this._sectionCursor = 0; this._dropCursor = 0;
     this.ground = this.sharedGround || new TouringGroundField(this.midio.groundY, { conductor: this.conductor, durationMs: this.song.durationMs, songSeed: this.seed });
     // Midasus's journeys and their persistent atlas are reconstructed from
@@ -156,17 +173,43 @@ export class TrioPerformance {
 
   _advanceNotes(throughMs, notify) {
     while (this.eventCursor < this.motionEvents.length && this.motionEvents[this.eventCursor].event.tMs <= throughMs) {
-      const { kind, event } = this.motionEvents[this.eventCursor++];
+      const { kind, event, index } = this.motionEvents[this.eventCursor++];
       if (kind === 'kick') {
-        this.jump.onKick(event);
+        const role = this.groove ? this.groove.role[index] : KickRole.LEGACY;
+        if (role === KickRole.LEGACY) {
+          this.jump.onKick(event);
+          this._grooveCtx.launchGrammar = false;
+        } else if (role === KickRole.LAUNCH) {
+          this.jump.onKick(event, GRAMMAR_LAUNCH);
+          const g = this._grooveCtx;
+          g.launchGrammar = true; g.trickOk = this.groove.trickOk[index] === 1; g.heatOpen = this.groove.heatOpen[index] === 1;
+        } else {
+          // Grounded (STOMP), landing (LAND) or flown over (AIR): the beat
+          // period still learns from every kick, and the landing itself was
+          // scheduled onto this kick at take-off.
+          this.jump.noteKickTiming(event.tMs);
+          if (role === KickRole.STOMP && notify) this.performer.onStomp(event.tMs, this.groove.stompAmp[index]);
+        }
         this.hype.onKick(event.vel);
         if (notify) { this.performer.onKick(event.tMs); this.midasus.voyage.onKick(event.vel); }
       } else {
         this.jump.update(event.tMs);
         if (this.jump.airborne && this.jump.y < 220 && event.tMs - this.lastAirJumpMs > 8000
+          && !this._airJumpMayCrossLaunch(event.tMs)
           && this.jump.airJump(event, .4)) this.lastAirJumpMs = event.tMs;
       }
     }
+  }
+
+  /** With the jump grammar, a lead's air jump (which lasts at most D_MAX)
+   * must not still be in the air at the next grammar take-off, or that
+   * take-off would be lost. Without a grammar it never blocks. */
+  _airJumpMayCrossLaunch(tMs) {
+    const times = this.groove?.launchTimes;
+    if (!times) return false;
+    let lo = 0, hi = times.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (times[mid] <= tMs) lo = mid + 1; else hi = mid; }
+    return lo < times.length && times[lo] - tMs <= D_MAX;
   }
 
   _step(nowMs, dt) {
@@ -211,7 +254,18 @@ export class TrioPerformance {
     // The performer only adds to this: tricks and strut ride on his stroll.
     this.midio.leanDeg = plan.midio.leanDeg; this.midio.scaleX = this.midio.scaleY = 1;
     if (this.jump.pendingLanding) this.performer.onLanding(nowMs, false, 1, this.jump.lastLaunchVel);
-    this.performer.update(nowMs, dt, this.midio, this.jump, PERFORMANCE, this.calm.level, this.ensemble);
+    if (this.groove) {
+      // The next take-off (for the coil) and the next stomp (for its dip):
+      // forward cursors over the grammar's immutable schedule.
+      const gm = this.groove, g = this._grooveCtx;
+      while (this._launchCursor < gm.launchTimes.length && gm.launchTimes[this._launchCursor] <= nowMs) this._launchCursor++;
+      while (this._stompCursor < gm.stompTimes.length && gm.stompTimes[this._stompCursor] <= nowMs) this._stompCursor++;
+      g.nextLaunchMs = this._launchCursor < gm.launchTimes.length ? gm.launchTimes[this._launchCursor] : Infinity;
+      g.coilMs = this._launchCursor < gm.coilMs.length ? gm.coilMs[this._launchCursor] : 0;
+      g.nextStompMs = this._stompCursor < gm.stompTimes.length ? gm.stompTimes[this._stompCursor] : Infinity;
+      g.nextStompAmp = this._stompCursor < gm.stompAmps.length ? gm.stompAmps[this._stompCursor] : 0;
+      this.performer.update(nowMs, dt, this.midio, this.jump, PERFORMANCE, this.calm.level, this.ensemble, null, g);
+    } else this.performer.update(nowMs, dt, this.midio, this.jump, PERFORMANCE, this.calm.level, this.ensemble);
     const common = { justClean: false, justLanded: !!this.jump.pendingLanding, midioAirborne: this.jump.airborne,
       discCue: this.ensemble.discCue, phase: this.ensemble.phase(1), melt: 0,
       // free: they roam their own plan rather than holding formation
