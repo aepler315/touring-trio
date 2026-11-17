@@ -28,6 +28,7 @@ function setup({ running = true, songSeed = 11 } = {}) {
     pendingWorldStart: null, lastTimelineData: data,
     offerWorldsThenStart: (d, extra) => offers.push({ d, extra }),
     dualSummitsSelection: () => null, withSignatureSource: t => t,
+    prepareTouringTerrain: (load) => load(), touringSceneEnabled: () => false,
     prepareSongTerrain: (p, seed, recent, options) => new Promise((resolve) => terrains.push({ seed, options, resolve })),
     running, sim: { songSeed, fitDiagnostic: 'provisional' }, audioEngine: { nowMs: 61000 }, bulkExportArmed: false, paused: false,
     startTimeline: (d, extra) => { starts.push({ d, extra }); context.sim = { songSeed: extra.songSeed }; },

@@ -160,7 +160,8 @@ test('a prepared skyline passes the actual production export readiness guard', a
     perfGovernor: null, perfStartLevel: 0, lastFitDiagnostic: null, lastSongSeed: null,
     startTimeline(data, extra) { adopted = { data, extra }; }, bulkExportArmed: true,
     sim: { songSeed: 315, worldId: 'alpine' }, canvas: { width: 1280, height: 720 },
-    conductor: { durationMs: 60000 }, activeCameraSchedule: null });
+    conductor: { durationMs: 60000 }, activeCameraSchedule: null,
+    identityProvisional: data => !!(data?.opening || data?.identityPending) });
   vm.runInContext(main.slice(start, end), context);
   const result = context.beginBulkExport({ width: 1280, height: 720 });
   assert.equal(result.durationMs, 60000); assert.equal(adopted.data.terrain, terrain);
