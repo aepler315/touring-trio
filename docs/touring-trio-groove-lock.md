@@ -195,7 +195,11 @@ All items from the plan are covered:
 - groove ≡ reactive in free time and at confidence .05
 - the swell rises only on a live grid
 - a 40% partial analysis tapers to 0 with no NaN
-- the echo hop at landing + period/2 ± 1 step, and the one-bar surge
+- the echo hop on the next grid "and" (on-beat and off-beat landings), and
+  the one-bar surge (fix pass; first built as landing + period/2 ± 1 step)
+- fix pass: the swell across a confidence-segment boundary (per-step change
+  < .01), one pounce per back-to-back triggered bar, `echoLeadToAndMs`, and
+  the downbeat gate plus ground-truth scoring in TrioSyncScore
 - cold seek deep-equals continuous play at 20 random t (theta, swell, grid, Broshi, Midio, Midasus)
 - the tactus fold
 - adoption rebuild
@@ -301,8 +305,11 @@ seed 315.
     rescaled by the swell.
   - `zoom-56000-f64-96-before-over-target.png` puts frames 64–96 of the 56 s
     clip side by side, before over target.
-  - It does not read as a new behaviour. That matches the plan's "not much yet":
-    Midio is still airborne on every kick until M2.
+  - This first verdict read: "it does not read as a new behaviour". The
+    review corrected it. The visible Midio change is the grounded strut and
+    stomp on the locked phase, in verse, bridge and other grounded stretches
+    (see the sync-table notes). `.smoke/m1fix-anthem`, with verse and bridge
+    clips, supersedes this bullet.
 - **`.smoke/m1-sync-head`**: the sync table, confidence distribution and seek
   timings above. Earlier iterations of the sync table:
   - `.smoke/m1-sync-baseline`: the first baseline, base code only, with the ds182 analysis dump
@@ -315,8 +322,9 @@ seed 315.
    one octave factor per song, because real analyses come out at double or half
    time. Phase lock and BAS are scored against that same felt beat for every
    checkout.
-2. **The swell is gated** by a 0.15 confidence ramp above the live threshold,
-   so it never pops on when the grid becomes live.
+2. **The swell is gated** by a 0.15 confidence ramp above the live threshold.
+   The gate is slewed (deviation 9), so it never pops on when the grid
+   becomes live, at a segment boundary, or when the grid stops being live.
 3. **The thresholds stay at .05**, and there is no separate .7 gate. This follows
    from the measured distribution (see above). ds182's grid is never live
    because the analyser calls it free time.
