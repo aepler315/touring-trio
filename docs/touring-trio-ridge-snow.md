@@ -34,6 +34,16 @@ and [the full-resolution ridge](touring-trio-full-resolution-ridge.md) where the
 - The deferred output ridge layer repaints the far snowpack inside its cut window.
   Without it, a rock-colored rim showed above the ridge crest.
 
+## Range direction
+
+Each song's range route used to flip a seeded coin for traversal direction. On a
+reverse route the source window slid backwards, so the far range (and its
+foothills, whose parallax scales the same travel) scrolled right while the trio
+walked right and the ground scrolled left. `touringRangeRoute` now always runs
+forward, from `lo` to `hi`. Span and start framing are drawn from the same random
+sequence as before, so forward songs keep their exact framing; songs that were
+reverse now traverse their window the other way.
+
 ## Snowfall
 
 `src/render/TouringSnowfall.js` paints falling snow at output resolution inside the

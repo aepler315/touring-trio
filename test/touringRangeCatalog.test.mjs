@@ -45,7 +45,7 @@ test('song identity selects a stable range while a varied song corpus reaches th
   assert.equal(selectTouringRange(-1), selectTouringRange(0xffffffff));
 });
 
-test('seeded finite routes vary framing and direction without looping or changing source samples', async () => {
+test('seeded finite routes vary framing, always pan forward, never loop or change source samples', async () => {
   const directions = new Set(), routes = new Set();
   for (let seed = 0; seed < 24; seed++) {
     const descriptor = selectTouringRange(seed);
@@ -71,8 +71,23 @@ test('seeded finite routes vary framing and direction without looping or changin
     assert.deepEqual(touringRangeRoute(seed), route);
     directions.add(route.direction); routes.add(JSON.stringify(route));
   }
-  assert.deepEqual(directions, new Set(['forward', 'reverse']));
+  assert.deepEqual(directions, new Set(['forward']), 'the far range always drifts with the walk');
   assert.equal(routes.size, 24);
+});
+
+test('every seeded route moves the far range left as heard time advances', () => {
+  const range = { units: new Float32Array(1500) };
+  for (let seed = 0; seed < 512; seed++) {
+    const route = touringRangeRoute(seed);
+    assert.ok(route.toFrac > route.fromFrac, `seed ${seed}: route runs forward`);
+    const routed = { ...range, route };
+    let last = -Infinity;
+    for (let t = 0; t <= 100000; t += 5000) {
+      const { start } = rangePanAt(routed, t, 100000);
+      assert.ok(start > last, `seed ${seed}: source window advances at ${t}ms`);
+      last = start;
+    }
+  }
 });
 
 test('the selected loader touches only its chosen profile and rejects denied or mismatched provenance', async () => {
