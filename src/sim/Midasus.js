@@ -114,6 +114,11 @@ export class Midasus {
     this._lastVel = 0.5;
     this._wasResting = false;
     this.rollExtra = 0; // pirouette roll, added to her banking in draw()
+    // Her bank (radians), computed at the end of each update() and drawn by
+    // draw(): bankBeat is the part her ensemble phase drives, which the sync
+    // instrument scores (TrioSyncScore midasusBank).
+    this.bank = 0;
+    this.bankBeat = 0;
     this._pirouetteStartMs = -Infinity;
     this._pirouetteGate = new FlourishGate({
       minGapMs: PIROUETTE_MIN_GAP_MS, chance: PIROUETTE_CHANCE,
@@ -402,6 +407,12 @@ export class Midasus {
     if (this.voyage.phase === VoyagePhase.WINDUP) {
       this.modal.excite(2.2 * dtSec * (1 + this.voyage._phaseU));
     }
+    // Banking: she rolls into her darts like something with mass, and her
+    // pulse breathes on her ensemble phase -- in step when the trio locks.
+    // tilt: tipping toward whoever she's come to see.
+    this.bankBeat = this._ens ? 0.08 * Math.sin(this._ens.phase) : 0;
+    this.bank = clamp(this.v.x * BANK_GAIN, -BANK_MAX, BANK_MAX)
+      + (this._ens ? this.bankBeat + (this._ens.tilt || 0) : 0);
   }
 
   /** Current on-screen width in px -- pulses in sync with her core on note
@@ -481,12 +492,8 @@ export class Midasus {
       displaceMeshRadial(MIDASUS_MESH, hub.x, hub.y, this.modal),
       hub.x, hub.y, (this._nowMs || 0) / 1000, (this._ens ? this._ens.melt : 0) * 0.7, 3,
     );
-    // Banking: she rolls into her darts like something with mass, and her
-    // pulse breathes on her ensemble phase -- in step when the trio locks.
-    const bank = clamp(this.v.x * BANK_GAIN, -BANK_MAX, BANK_MAX)
-      + (this._ens ? 0.08 * Math.sin(this._ens.phase) + (this._ens.tilt || 0) : 0); // tilt: tipping toward whoever she's come to see
-
-    const rot = bank + this.rollExtra + this._discRoll; // pirouette + disc spin ride on top of the banking
+    // Banking (computed in update(), see this.bank).
+    const rot = this.bank + this.rollExtra + this._discRoll; // pirouette + disc spin ride on top of the banking
 
     // Keep the halo modest — a huge soft disc under the hexagram read as a
     // broken white blob next to Broshi's clean wireframe. presScale swells

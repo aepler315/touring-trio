@@ -18,7 +18,13 @@
 //                local minima of scaleY (a squash).
 //   offsetMs     signed mean of d over beats with |d| < period/2 (visual -
 //                grid; negative is early). Target -40..+20 ms.
+//   offsetInTarget  offsetMs inside the plan's target band
+//                [OFFSET_TARGET_MS.min, OFFSET_TARGET_MS.max] (M3: the M1/M2
+//                records never checked it).
 //   coverage70   share of grid beats with a visual beat within 70 ms.
+//   andBas, andCoverage70  the same Gaussian and 70 ms window against the
+//                off-beats (grid beat + period/2): Broshi's echo hop answers
+//                Midio on the "and" by design, which on-beat BAS cannot see.
 //   phaseLockR   |mean e^{i(theta - 2*pi*phi_song)}| over gridded steps: 1 is
 //                a fixed phase relation to the song clock, ~0 is free-running.
 //                It is measured against the same GridAnchor fold the trio
@@ -39,6 +45,12 @@
 //                (each character's ANCHOR_OFFSET pocket included).
 //   truthR       phase lock against the true beat.
 // and per song truthBarPhase: where the true downbeats fall on the felt bar.
+// midasusBank scores Midasus on the motion her ensemble phase drives: the
+// phase-driven part of her bank (Midasus.bankBeat; for a checkout without it,
+// that checkout's formula 0.08*sin(theta_2)). Her `midasus` row reads her
+// y, which follows her melody darts, so its BAS does not move with her phase.
+// Visual beats of the bank are its turning points (the same impact detector
+// on the rotation: angular speed collapsing).
 // Midio only: groundedKickPct (steps on the floor while kicks are sounding),
 // tricksPerMin, jumpsPerMin (take-offs, landing-tie relaunches included) and
 // landOnKickPct (landings within one step of a kick).
@@ -53,6 +65,10 @@ const BAS_SIGMA_MS = 50;
 const COVER_MS = 70;
 const KICK_SECTION_GAP_MS = 1000;
 export const DOWNBEAT_MIN_CONFIDENCE = 0.5;
+/** The plan's target band for a character's signed visual-beat offset. */
+export const OFFSET_TARGET_MS = Object.freeze({ min: -40, max: 20 });
+/** Characters scored per song, in table order. */
+export const SYNC_CHARACTERS = Object.freeze(['midio', 'broshi', 'midasus', 'midasusBank']);
 
 /** Normalise a ground-truth beat grid: { bpm, firstBeatMs?, beatsPerBar? }. */
 export function truthGrid(truth) {
@@ -157,13 +173,16 @@ function nearest(sorted, t, cursor) {
 
 function characterScore({ times, y, scaleY, theta, songPhase, gridded, gridBeats, stepMs, truthPhase = null, truthPeriodMs = 0 }) {
   const { times: beats, accent } = visualBeats(times, y, scaleY, stepMs);
-  let bas = 0, covered = 0, offSum = 0, offN = 0;
-  const cursor = { i: -1 };
+  let bas = 0, covered = 0, offSum = 0, offN = 0, andBas = 0, andCovered = 0;
+  const cursor = { i: -1 }, andCursor = { i: -1 };
   for (const g of gridBeats) {
     const d = beats.length ? nearest(beats, g.tMs, cursor) : Infinity;
     bas += Math.exp(-(d * d) / (2 * BAS_SIGMA_MS * BAS_SIGMA_MS));
     if (Math.abs(d) <= COVER_MS) covered++;
     if (Math.abs(d) < g.periodMs / 2) { offSum += d; offN++; }
+    const a = beats.length ? nearest(beats, g.tMs + g.periodMs / 2, andCursor) : Infinity;
+    andBas += Math.exp(-(a * a) / (2 * BAS_SIGMA_MS * BAS_SIGMA_MS));
+    if (Math.abs(a) <= COVER_MS) andCovered++;
   }
   let c = 0, s = 0, m = 0, tc = 0, ts = 0;
   for (let k = 0; k < theta.length; k++) {
@@ -181,10 +200,14 @@ function characterScore({ times, y, scaleY, theta, songPhase, gridded, gridBeats
     if (g.downbeat) { down += peak; downN++; } else { other += peak; otherN++; }
   }
   const n = gridBeats.length;
+  const offsetMs = offN ? offSum / offN : null;
   return {
     bas: n ? bas / n : null,
-    offsetMs: offN ? offSum / offN : null,
+    offsetMs,
+    offsetInTarget: offsetMs == null ? null : offsetMs >= OFFSET_TARGET_MS.min && offsetMs <= OFFSET_TARGET_MS.max,
     coverage70: n ? covered / n : null,
+    andBas: n ? andBas / n : null,
+    andCoverage70: n ? andCovered / n : null,
     phaseLockR: m ? Math.hypot(c, s) / m : null,
     downbeatRatio: downN && otherN && other > 0 ? (down / downN) / (other / otherN) : null,
     visualBeatsPerMin: times.length > 1 ? beats.length / ((times.at(-1) - times[0]) / 60000) : 0,
@@ -215,7 +238,7 @@ export function scoreTrioSync({ TrioPerformance, song, trioOptions = {}, fromMs 
   const times = new Float64Array(n), songPhase = new Float64Array(n);
   const truthPhase = tg ? new Float64Array(n) : null;
   const gridded = new Uint8Array(n);
-  const chars = ['midio', 'broshi', 'midasus'].map(() => ({ y: new Float64Array(n), scaleY: new Float64Array(n), theta: new Float64Array(n) }));
+  const chars = SYNC_CHARACTERS.map(() => ({ y: new Float64Array(n), scaleY: new Float64Array(n), theta: new Float64Array(n) }));
   const airborne = new Uint8Array(n);
   let tricks = 0, lastTrick = null, jumps = 0, lastJumpStart = null;
   const landings = [];
@@ -239,6 +262,8 @@ export function scoreTrioSync({ TrioPerformance, song, trioOptions = {}, fromMs 
     chars[0].y[k] = m.y; chars[0].scaleY[k] = m.scaleY; chars[0].theta[k] = trio.ensemble.phase(0);
     chars[1].y[k] = b.hopY; chars[1].scaleY[k] = b.squashY; chars[1].theta[k] = trio.ensemble.phase(1);
     chars[2].y[k] = -f.p.y; chars[2].scaleY[k] = 1; chars[2].theta[k] = trio.ensemble.phase(2);
+    chars[3].y[k] = Number.isFinite(f.bankBeat) ? f.bankBeat : 0.08 * Math.sin(trio.ensemble.phase(2));
+    chars[3].scaleY[k] = 1; chars[3].theta[k] = trio.ensemble.phase(2);
     airborne[k] = trio.jump.airborne ? 1 : 0;
     if (t >= fromMs) {
       if (trio.jump.airborne && trio.jump.jumpStartMs !== lastJumpStart) jumps++;
@@ -258,7 +283,7 @@ export function scoreTrioSync({ TrioPerformance, song, trioOptions = {}, fromMs 
   const sliceTimes = slice(times), sliceGridded = slice(gridded), slicePhase = slice(songPhase);
   const beats = gridBeats.map(g => ({ ...g, k: g.k - k0 })).filter(g => g.k >= 0 && g.k < n - k0);
   const out = {};
-  ['midio', 'broshi', 'midasus'].forEach((name, i) => {
+  SYNC_CHARACTERS.forEach((name, i) => {
     const c = characterScore({ times: sliceTimes, y: slice(chars[i].y), scaleY: slice(chars[i].scaleY),
       theta: slice(chars[i].theta), songPhase: slicePhase, gridded: sliceGridded, gridBeats: beats, stepMs,
       truthPhase: slice(truthPhase), truthPeriodMs: tg?.periodMs ?? 0 });

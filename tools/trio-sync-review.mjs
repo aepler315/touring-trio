@@ -112,11 +112,12 @@ export async function readTruth(entry) {
 }
 
 export function syncTable(rows) {
-  const header = '| song | run | char | BAS | offset ms | cov70 | R (clock) | θ−truth ms | truth R | downbeat | db src | grounded % | tricks/min | jumps/min | land on kick % |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|';
+  const header = '| song | run | char | BAS | offset ms | in −40..+20 | cov70 | BAS@and | cov70@and | R (clock) | θ−truth ms | truth R | downbeat | db src | grounded % | tricks/min | jumps/min | land on kick % |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|';
   const lines = [];
   for (const row of rows) for (const [name, c] of Object.entries(row.score.characters)) {
     const db = c.downbeatRatio != null ? fmt(c.downbeatRatio, 2) : c.downbeatRatioRaw != null ? `(${fmt(c.downbeatRatioRaw, 2)})` : '–';
-    lines.push(`| ${row.song} | ${row.run} | ${name} | ${fmt(c.bas, 3)} | ${fmt(c.offsetMs, 1)} | ${fmt(c.coverage70, 3)} | ${fmt(c.phaseLockR, 3)} | ${fmt(c.truthOffsetMs, 1)} | ${fmt(c.truthR, 3)} | ${db} | ${c.downbeatSource ?? ''} | ${name === 'midio' ? fmt(c.groundedKickPct, 1) : ''} | ${name === 'midio' ? fmt(c.tricksPerMin, 1) : ''} | ${name === 'midio' ? fmt(c.jumpsPerMin, 1) : ''} | ${name === 'midio' ? fmt(c.landOnKickPct, 1) : ''} |`);
+    const inTarget = c.offsetInTarget == null ? '–' : c.offsetInTarget ? 'yes' : '**no**';
+    lines.push(`| ${row.song} | ${row.run} | ${name} | ${fmt(c.bas, 3)} | ${fmt(c.offsetMs, 1)} | ${inTarget} | ${fmt(c.coverage70, 3)} | ${fmt(c.andBas, 3)} | ${fmt(c.andCoverage70, 3)} | ${fmt(c.phaseLockR, 3)} | ${fmt(c.truthOffsetMs, 1)} | ${fmt(c.truthR, 3)} | ${db} | ${c.downbeatSource ?? ''} | ${name === 'midio' ? fmt(c.groundedKickPct, 1) : ''} | ${name === 'midio' ? fmt(c.tricksPerMin, 1) : ''} | ${name === 'midio' ? fmt(c.jumpsPerMin, 1) : ''} | ${name === 'midio' ? fmt(c.landOnKickPct, 1) : ''} |`);
   }
   return [header, ...lines].join('\n');
 }
@@ -171,6 +172,9 @@ export async function main(argv = process.argv.slice(2)) {
   const Target = await load(args.source);
   runs.push({ run: 'target', TrioPerformance: Target, trioOptions: {} });
   runs.push({ run: 'target-reactive', TrioPerformance: Target, trioOptions: { trioGroove: 'reactive' } });
+  // The Broshi accent A/B (settingsRegistry broshiAccent): apex on the note
+  // (the default) against touchdown on the note. Scored, not seek-timed.
+  const scoredRuns = [...runs, { run: 'target-touchdown', TrioPerformance: Target, trioOptions: { broshiAccent: 'touchdown' } }];
   const report = { version: 1, controls: { ...args }, songs: [], rows: [], seek: [],
     scope: 'Headless node replay on the fixed 120 Hz lattice. Seek timings are node wall time on this machine, not device FPS.' };
   for (const { name, song, real: isReal, wholeSong, truth } of songs) {
@@ -179,7 +183,7 @@ export async function main(argv = process.argv.slice(2)) {
       kicks: song.timeline.filter(e => e.role === 'RHYTHM' && e.kick).length, confidence,
       downbeatConfidence: song.beatMetadata?.downbeatConfidence ?? null, truth: truth ?? null, truthBarPhase: null };
     report.songs.push(entry);
-    for (const r of runs) {
+    for (const r of scoredRuns) {
       const score = scoreTrioSync({ TrioPerformance: r.TrioPerformance, song, trioOptions: r.trioOptions, truth });
       entry.truthBarPhase ??= score.truthBarPhase;
       report.rows.push({ song: name, run: r.run, score });
@@ -196,7 +200,7 @@ export async function main(argv = process.argv.slice(2)) {
     ...report.seek.map(s => `| ${s.song} | ${s.run} | ${s.atMs} | ${fmt(s.minMs, 1)} | ${fmt(s.medianMs, 1)} | ${s.samplesMs.map(v => v.toFixed(0)).join(', ')} |`)].join('\n');
   const barTable = ['| song | downbeatConfidence | truth bpm | true downbeats | on felt beat 0 / 1 / 2 / 3 … | share on the one |', '|---|---|---|---|---|---|',
     ...report.songs.map(s => `| ${s.name} | ${fmt(s.downbeatConfidence, 2)} | ${s.truth ? s.truth.bpm : '–'} | ${s.truthBarPhase?.downbeats ?? '–'} | ${s.truthBarPhase ? s.truthBarPhase.histogram.join(' / ') : '–'} | ${fmt(s.truthBarPhase?.onOne, 2)} |`)].join('\n');
-  const legend = 'R (clock) is phase lock against the same felt-beat fold the trio locks to: an internal clock lock, not visible sync (BAS, cov70). θ−truth is each character’s phase against the generator’s true beat, its ANCHOR_OFFSET pocket included. A downbeat ratio in parentheses is the analysis bar phase at downbeatConfidence < .5, reported as unreliable.';
+  const legend = 'in −40..+20 checks the signed offset against the plan’s target band. BAS@and / cov70@and score the same visual beats against the off-beats (grid beat + half a period): Broshi’s echo hop answers on the “and” by design. midasusBank scores Midasus on the phase-driven part of her bank (her rotation, the visual her ensemble phase drives); her midasus row reads her y, which follows the melody. R (clock) is phase lock against the same felt-beat fold the trio locks to: an internal clock lock, not visible sync (BAS, cov70). θ−truth is each character’s phase against the generator’s true beat, its ANCHOR_OFFSET pocket included. A downbeat ratio in parentheses is the analysis bar phase at downbeatConfidence < .5, reported as unreliable.';
   const md = `# Trio sync review\n\n${report.scope}\n\n## Grid confidence (SongBeatTransport, every 250 ms)\n\n${confTable}\n\n## Bar phase\n\n${barTable}\n\n## Sync table\n\n${legend}\n\n${syncTable(report.rows)}\n\n## Cold seek rebuild\n\n${seekTable}\n`;
   await fs.writeFile(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
   await fs.writeFile(path.join(out, 'sync-table.md'), md);

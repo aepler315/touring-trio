@@ -85,9 +85,17 @@ export class EnergyCurves {
    *  spread between them. Computed once per weight vector over every frame
    *  (~12k samples for a 4-minute song) and cached. */
   calibration(weights = RABID_WEIGHTS) {
+    // Fast path by weight-vector identity: callers pass the same constant
+    // arrays every step, and building the string key on each call was ~14%
+    // of a trio cold seek. Valid only for the current _calCache (setFrame
+    // clears it; AnalysisBundle replaces it).
+    let ids = this._calIds;
+    if (!ids || ids.map !== this._calCache) ids = this._calIds = { map: this._calCache, byWeights: new WeakMap() };
+    const known = ids.byWeights.get(weights);
+    if (known) return known;
     const key = weights.join(',');
     const hit = this._calCache.get(key);
-    if (hit) return hit;
+    if (hit) { ids.byWeights.set(weights, hit); return hit; }
 
     let wsum = 0;
     for (let b = 0; b < BANDS.length; b++) wsum += weights[b];
@@ -103,6 +111,7 @@ export class EnergyCurves {
     const hi = at(CAL_HI_PCT);
     const cal = { lo, hi, spread: Math.max(0, hi - lo) };
     this._calCache.set(key, cal);
+    ids.byWeights.set(weights, cal);
     return cal;
   }
 
@@ -129,5 +138,6 @@ export class EnergyCurves {
   setFrame(frameIndex, values) {
     for (let b = 0; b < BANDS.length; b++) this.bands[b][frameIndex] = values[b];
     if (this._calCache.size) this._calCache.clear(); // frames changed; percentiles are stale
+    this._calIds = null;
   }
 }
