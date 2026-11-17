@@ -148,8 +148,8 @@ Decisions from these numbers:
   song (R ≈ 0). Now every character holds a fixed pocket on every song with a
   live grid.
 - **Midio's BAS, grounded % and tricks do not move.** His jumps are kick-driven,
-  and M2 changes them. On the generated songs his BAS rises a little, from
-  the swell and the felt-beat squash.
+  and M2 changes them. On the generated songs his BAS rises a little (.406→.487,
+  .290→.353, .383→.427). The cause was not isolated.
 - **The baseline differs from the plan's probe expectation**, which was R about
   .5, 0% grounded and about 80 tricks/min:
   - Measured R is .00–.05.
@@ -211,6 +211,8 @@ All run with Node 24.22.2 via fnm:
 | `npm --prefix ridgeview test` | 26/26 pass |
 | `npm run stage:site` | staged `_site` with pins verified |
 | JOYING device | not run |
+| independent review | not run: self-review only |
+| shot-planner 50 ms flake | did not occur |
 
 ### Performance
 
@@ -223,11 +225,15 @@ dropped. This is wall time on this PC, not device FPS.
 | song | before median | groove median | change |
 |---|---|---|---|
 | live-grid 120 bpm | 444.4 ms | 459.2 ms | **+3.3%** (min +2.9%) |
-| ds182 | 406.5 ms | 421.2 ms | +3.6% |
+| ds182, as measured in `m1-sync-head` | 406.5 ms | 421.2 ms | +3.6% |
+| ds182, after the free-time skip | 401.3 ms | 406.3 ms | **+1.2%**, the same as reactive |
 | reactive | | | +0.3–0.7% |
 
-Both groove figures are within the ≤5% budget. On ds182, GridAnchor still reads
-the clock each step even though the grid is never live.
+All groove figures are within the ≤5% budget. The +3.6% on ds182 came from
+GridAnchor reading the clock every step on a song whose grid can never go live.
+A free-time song now builds no GridAnchor: `freeTime` is per song and immutable,
+and groove already equalled reactive bit for bit there. Re-timed in
+`.smoke/m1-sync-head/seek-ds182-freetime-skip.txt`, 12 rounds.
 
 An earlier run under load measured +4.2% median and +8.4% min. A separate
 30-round run measured +3.8% median. Medians on a quiet machine are the figure
@@ -240,10 +246,16 @@ seed 315.
 
 - **`.smoke/m1-gridlock`**: 720p Classic+ Q0 at 8/64/180/340/500 s, plus
   `--clip 64000:8000:30` and `--clip 180000:8000:30`, on the default private
-  song (ds182). It was captured on this branch while the M1 commits were
-  landing: the target snapshot digest is `21e030c8e4c1…`, and the commits after
-  it changed only the fold, the tool and a test field. None of those can matter
-  on ds182, because the song is free time.
+  song (ds182). The run contains `--clip` output, so it was captured after
+  `76d1701`. Commits after that touch only:
+  - GridAnchor's fold
+  - the tools and tests
+  - one read-only field
+  - the free-time skip
+
+  None of these changes the free-time path. The final-code proof of the
+  fallback is `m1-gridlock-1080`, which ran at `2c81d5f` and is byte-identical
+  on ds182. The target snapshot digest is `21e030c8e4c1…`.
   - Every before/target still, actor reference and all 480 clip frames are
     **byte-identical**.
   - Canvas ops are identical (855–1099), with 0 scene GL draws.

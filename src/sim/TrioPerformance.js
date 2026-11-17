@@ -42,7 +42,9 @@ export class TrioPerformance {
     // confidence at or below ANCHOR_MIN_CONFIDENCE, the end of an opening).
     this.trioGroove = trioGroove === 'reactive' ? 'reactive' : 'groove';
     // Immutable per-song data: never rebuilt by _reset or seek.
-    this.grid = this.trioGroove === 'groove' ? new GridAnchor(this.songBeat, { analyzedThroughMs: this.analyzedThroughMs }) : null;
+    // A free-time song never has a live grid (its confidence is 0 for the
+    // whole song), so it builds no anchor and pays nothing per step.
+    this.grid = this.trioGroove === 'groove' && !this.songBeat.freeTime ? new GridAnchor(this.songBeat, { analyzedThroughMs: this.analyzedThroughMs }) : null;
     this.energyCurves = energyCurves;
     this.paramBus = paramBus;
     this.seed = seed; this.w = stageW; this.h = stageH;
