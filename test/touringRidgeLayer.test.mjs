@@ -57,7 +57,8 @@ test('output painting uses the actual fit and overscan crop, with no bitmap or r
     assert.equal(result.outputWidth, fit.width);
     assert.ok(calls.some(c => c[0] === 'setTransform' && c[1] === scale && c[4] === scale
       && c[5] === fit.x - 64 * scale && c[6] === fit.y - 64 * scale));
-    assert.equal(calls.filter(c => c[0] === 'fill').length, 2, 'matching far base then ridge body');
+    assert.equal(calls.filter(c => c[0] === 'fill').length, 3, 'matching far base, ridge body, then its snow caps');
+    // (A frame prepared from a snowpack-bearing geometry adds one far-snow underpaint.)
     assert.equal(calls.filter(c => c[0] === 'stroke').length, 1);
     assert.ok(!calls.some(c => ['drawImage', 'getImageData', 'putImageData'].includes(c[0])));
   }

@@ -3395,7 +3395,7 @@ export class BiomeManager {
             groove: ridge?.groove ?? this._danceGroove, sustain: ridge?.sustain ?? this._danceSustain,
             kick: ridgeKickEnv(this.tSec * 1000 - this._danceKickMs - DANCE_LAYERS.L2.delaySec * 1000)
               * this._danceKickAmp * (ridge?.kickMul ?? 1),
-            bands: this._eqSmoothed, shorelineYAt, sourceCrest: geom.pts,
+            bands: this._eqSmoothed, shorelineYAt, sourceCrest: geom.pts, night01: geom.night01 ?? this._night01 ?? 0,
           };
           const transform = c.getTransform?.();
           const deferred = this.highResolutionTouringRidge && this.rangeSkyLayer?.drawLegacySky

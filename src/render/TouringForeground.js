@@ -1,4 +1,5 @@
 import { drawTouringWaterReflection } from './TouringWaterReflection.js';
+import { drawTouringSnowfall } from './TouringSnowfall.js';
 
 // Pixel scenery and physical bodies deliberately have different resolutions.
 // Paint directly into the final fit: no extra full-frame buffer or GPU scene.
@@ -27,11 +28,19 @@ export function drawTouringForeground(ctx, fit, sim, cast, particleMul = 1, pres
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.beginPath(); ctx.rect(fit.x, fit.y, fit.width, fit.height); ctx.clip();
     ctx.setTransform(sx, 0, 0, sy, fit.x, fit.y);
+    // Snowfall: pure heard-time layers in stage space. The far layer falls
+    // after the reflection (never mirrored), the near layer over the cast.
+    const snow = { timeMs: sim.heardTimeMs ?? sim.timeMs ?? 0, worldX, seed: sim.songSeed ?? 0,
+      quality: sim.perf?.level ?? 0, particleMul, night01: sim.biomes?._night01 ?? 0 };
+    const farSnow = drawTouringSnowfall(ctx, { width: w, height: h }, 'far', snow);
     // The cast's ink outlines provide separation. Do not darken the entire
     // alpine sky and lake to make self-lit foreground instruments readable.
     ctx.setTransform(sx, 0, 0, sy, fit.x, fit.y + offset * sy);
     paintStage(ctx, sim, w, h - offset, worldX);
     cast.draw(ctx, sim, particleMul, { worldX });
+    // Still under the cast transform (callers read it back); undo its offset.
+    const nearSnow = drawTouringSnowfall(ctx, { width: w, height: h }, 'near', { ...snow, offsetY: -offset });
+    if (sim.biomes) sim.biomes.touringSnowDraw = { far: farSnow.flakes, near: nearSnow.flakes };
     return true;
   } finally { ctx.restore(); }
 }

@@ -7,15 +7,15 @@ const viewport = { width: 1280, height: 720 };
 const music = { timeMs: 42000, worldX: 9240, groove: .7, sustain: .55, kick: .8,
   bands: [.2, .7, .5, .1, .8, .3, .2] };
 
-test('the dancing ridge is a bounded continuous body beside the water, not another high skyline', () => {
+test('the dancing ridge is a tall bounded body beside the water, below the far skyline band', () => {
   const geom = touringDancingRidgeGeometry(viewport, music);
   assert.ok(geom.pts.length > 48 && geom.pts.length <= 161);
   for (const p of geom.pts) {
     assert.ok(Number.isFinite(p.y));
-    assert.ok(p.y > viewport.height * .44 && p.y < viewport.height * .55);
+    assert.ok(p.y > viewport.height * .32 && p.y < viewport.height * .57);
     assert.ok(p.y < p.shoreY);
   }
-  assert.ok(Math.max(...geom.pts.map(p => p.y)) - Math.min(...geom.pts.map(p => p.y)) > 12);
+  assert.ok(Math.max(...geom.pts.map(p => p.y)) - Math.min(...geom.pts.map(p => p.y)) > 60, 'real summits, not a flat band');
 });
 
 test('heard-time deformation is deterministic across seek order and scales with output size', () => {
@@ -36,12 +36,12 @@ test('kick and groove deform the same local ridge while the shore remains fixed'
   const driven = touringDancingRidgeGeometry(viewport, { ...music, shorelineYAt: shore });
   assert.deepEqual(calm.pts.map(p => p.shoreY), driven.pts.map(p => p.shoreY));
   const displacements = calm.pts.map((p, i) => p.y - driven.pts[i].y);
-  assert.ok(Math.max(...displacements) - Math.min(...displacements) > 1);
+  assert.ok(Math.max(...displacements) - Math.min(...displacements) > 12, 'the dance is visible at 720p');
 });
 
 test('supporting ridge has its own shape instead of a reduced duplicate of the distant skyline', () => {
   const crestA = Array.from({ length: 161 }, (_, i) => ({ x: i * 8, y: 720 * (.22 + .04 * Math.sin(i * .13)) }));
-  const crestB = Array.from({ length: 161 }, (_, i) => ({ x: i * 8, y: 720 * (.28 + .05 * Math.sin(i * .37 + 1)) }));
+  const crestB = Array.from({ length: 161 }, (_, i) => ({ x: i * 8, y: 720 * (.18 + .05 * Math.sin(i * .37 + 1)) }));
   const a = touringDancingRidgeGeometry(viewport, { ...music, seed: 315, sourceCrest: crestA });
   const b = touringDancingRidgeGeometry(viewport, { ...music, seed: 315, sourceCrest: crestB });
   assert.deepEqual(a, b, 'a far skyline that clears the near ridge cannot clone its peaks into it');
@@ -59,13 +59,13 @@ test('near musical ridge respects the distant crest visibility ceiling and the s
   }
 });
 
-test('ridge drawing uses one filled volume and a restrained crest, without bitmap or triangle work', () => {
+test('ridge drawing uses one filled volume, one snow-cap body and one crest, without bitmap or triangle work', () => {
   const calls = [];
   const ctx = new Proxy({ globalAlpha: 1, createLinearGradient: () => ({ addColorStop() {} }) },
     { get: (o, k) => k in o ? o[k] : (...args) => calls.push([k, ...args]) });
   const drawn = drawTouringDancingRidge(ctx, viewport, music);
   assert.ok(drawn.samples <= 161);
-  assert.equal(calls.filter(c => c[0] === 'fill').length, 1);
+  assert.equal(calls.filter(c => c[0] === 'fill').length, 2);
   assert.equal(calls.filter(c => c[0] === 'stroke').length, 1);
   assert.ok(!calls.some(c => ['drawImage', 'getImageData', 'setTransform'].includes(c[0])));
 });
@@ -81,4 +81,17 @@ test('orbital debris paints tiny glints and motes instead of thirteen repeated t
   calls.length = 0;
   debris.draw(ctx, 205, 0, 0);
   assert.equal(calls.filter(c => c[0] === 'stroke' || c[0] === 'fill').length, 0);
+});
+
+test('ridge snow caps dim at night and stay below the far snowpack', () => {
+  const capsAt = night01 => {
+    const styles = [];
+    const ctx = new Proxy({ globalAlpha: 1, createLinearGradient: () => ({ addColorStop() {} }),
+      fill() { styles.push(this.fillStyle); } }, { get: (o, k) => k in o ? o[k] : () => {} });
+    drawTouringDancingRidge(ctx, viewport, { ...music, night01, airColor: '#91a8b8' });
+    return styles.at(-1);
+  };
+  const lum = hex => { const n = parseInt(hex.slice(1, 7), 16); return (n >> 16) + ((n >> 8) & 255) + (n & 255); };
+  assert.ok(lum(capsAt(1)) < lum(capsAt(0)) - 40, 'caps respond to night');
+  assert.ok(lum(capsAt(1)) < lum('#c3d3e1'), 'near caps never outshine the far night snow');
 });

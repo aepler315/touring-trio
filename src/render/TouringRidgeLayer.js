@@ -1,5 +1,6 @@
 import { touringDancingRidgeGeometry, paintTouringDancingRidge } from '../world/TouringDancingRidge.js';
 import { hexLerp } from '../utils/color.js';
+import { snowpackGeometry } from '../world/TouringRangeBackdrop.js';
 
 const freezePoints = points => Object.freeze(points.map(p => Object.freeze({ ...p })));
 function at(points, u) {
@@ -23,15 +24,20 @@ export function prepareTouringRidgeLayer(viewport, stage, geom, music, nativeSca
   // part of the outer pixel skyline with output-resolution underpaint.
   const window = geom.pts.map((p, i) => ({ x: p.x,
     y: Math.max(p.y + nativeCellY * 2, at(pts, i / (geom.pts.length - 1)) - nativeCellY * 2) }));
+  // The cut also removes opaque far snow just above the ridge crest; keep
+  // its line so the output pass repaints snow there, not a dark rock rim.
+  const snow = geom.snowColor && geom.stations && geom.reliefPx > 0
+    ? freezePoints(snowpackGeometry(geom)) : null;
   return Object.freeze({ viewport: Object.freeze({ ...viewport }), stage: Object.freeze({ ...stage }),
+    snow, snowColor: geom.snowColor || null,
     pts: freezePoints(pts), land: freezePoints(geom.pts), shoreline: freezePoints(geom.shoreline),
     window: freezePoints(window), nativeCellY,
     baseFill: hexLerp(music.baseColor, music.airColor, .3),
-    colors: Object.freeze({ baseColor: music.baseColor, airColor: music.airColor }), timeMs: music.timeMs });
+    colors: Object.freeze({ baseColor: music.baseColor, airColor: music.airColor, night01: music.night01 ?? 0 }), timeMs: music.timeMs });
 }
 
-// Called inside the native range's land clip, before translucent spurs,
-// shadows and opaque foothills. Those features keep their exact pixel raster.
+// Called inside the native range's land clip, after the snowpack and before
+// the foot shadow and opaque foothills. Those features keep their exact pixel raster.
 export function cutTouringRidgeWindow(ctx, frame) {
   ctx.save();
   try {
@@ -61,6 +67,12 @@ export function drawTouringRidgeLayer(ctx, fit, frame) {
     // antialiased native cut boundaries never reveal the sky beneath them.
     bandPath(ctx, frame.window, frame.shoreline, -frame.nativeCellY);
     ctx.fillStyle = frame.baseFill; ctx.fill();
+    if (frame.snow) {
+      ctx.beginPath();
+      frame.snow.forEach((p, i) => { if (i === 0) ctx.moveTo(p.x, p.top); else ctx.lineTo(p.x, p.top); });
+      for (let i = frame.snow.length - 1; i >= 0; i--) ctx.lineTo(frame.snow[i].x, frame.snow[i].y);
+      ctx.closePath(); ctx.fillStyle = frame.snowColor; ctx.fill();
+    }
     paintTouringDancingRidge(ctx, viewport, frame.pts, frame.colors);
   } finally { ctx.restore(); }
   return { drawn: true, resolution: 'output', samples: frame.pts.length, timeMs: frame.timeMs,

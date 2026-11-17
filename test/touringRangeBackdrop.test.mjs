@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTouringRange, loadTouringRange, rangePanAt, rangeGeometry, drawTouringRange } from '../src/world/TouringRangeBackdrop.js';
+import { createTouringRange, loadTouringRange, rangePanAt, rangeGeometry, drawTouringRange, snowpackGeometry } from '../src/world/TouringRangeBackdrop.js';
+import { TOURING_RANGES } from '../src/world/TouringRangeCatalog.js';
 import { BiomeManager } from '../src/world/BiomeManager.js';
 import { Simulation } from '../src/sim/Simulation.js';
 import { Conductor } from '../src/core/Conductor.js';
@@ -189,11 +190,10 @@ test('the pixel painter never touches bodies, support, camera or image buffers',
   assert.ok(!calls.some(c => ['drawImage', 'getImageData', 'setTransform'].includes(c[0])));
 });
 
-test('quality shedding omits material facets without bridging unrelated skyline stations', async () => {
+test('snowpack is one continuous body per tone, never summit-to-floor facet shards', async () => {
   const range = await loadTouringRange();
   const viewport = { width: 1408, height: 848 };
-  const options = { timeMs: 64000, durationMs: 520000 };
-  const canonicalWidth = 12 / rangePanAt(range, options.timeMs, options.durationMs).span * viewport.width;
+  const options = { timeMs: 64000, durationMs: 520000, lightX: .8 };
   for (const quality of [0, 4, 6]) {
     const paths = []; let points = [];
     const ctx = new Proxy({ globalAlpha: 1,
@@ -204,16 +204,39 @@ test('quality shedding omits material facets without bridging unrelated skyline 
       fill() { paths.push(points); },
     }, { get: (object, key) => key in object ? object[key] : () => {} });
     drawTouringRange(ctx, viewport, range, { ...options, quality });
-    const materials = paths.filter(points => points.length === 4 || points.length === 5);
-    assert.ok(materials.length > 0);
-    for (const points of materials) {
-      assert.ok(Math.abs(points[1][0] - points[0][0] - canonicalWidth) < 1e-8,
-        'every rock/snow facet keeps its canonical source width');
-    }
+    const geom = rangeGeometry(range, options.timeMs, options.durationMs, viewport);
+    assert.ok(paths.some(p => p.length === geom.pts.length * 2), 'one crest-following snow body');
+    assert.ok(!paths.some(p => p.length === 4 || p.length === 5), 'no per-station facet or snow wedge fills');
   }
 });
 
-test('materials precede the musical ridge and near spurs; reflection belongs to the completed scenery', async () => {
+test('snow covers the upper flanks heavily but leaves the forested feet dark', async () => {
+  const range = await loadTouringRange();
+  const viewport = { width: 1280, height: 720 };
+  const geom = rangeGeometry(range, 240000, 520000, viewport);
+  const line = snowpackGeometry(geom);
+  const covered = line.filter(p => p.y - p.top > 2).length / line.length;
+  assert.ok(covered > .6, `most of the crest carries snow (${covered.toFixed(2)})`);
+  const deep = line.filter(p => p.y - p.top > geom.reliefPx * .2).length / line.length;
+  assert.ok(deep > .3, 'substantial snow depth, not a rime line');
+  assert.ok(line.every(p => p.y === p.top || p.y <= geom.bottomY - geom.reliefPx * .29), 'snow never reaches the feet');
+  assert.deepEqual(snowpackGeometry(rangeGeometry(range, 240000, 520000, viewport)), line, 'seek-repeatable');
+});
+
+test('painted crest has no needles: flank slope is capped for every catalog range', async () => {
+  for (const descriptor of TOURING_RANGES) {
+    const range = createTouringRange((await descriptor.load()).default, descriptor);
+    const r = range.relief, n = r.length;
+    let worst = 0;
+    for (let i = 1; i < n; i++) worst = Math.max(worst, Math.abs(r[i] - r[i - 1]));
+    // Stage flank slope at full growth on a 16:9 stage with the narrowest pan.
+    const stationPx = 1280 / ((n - 1) * .32), reliefPx = 720 * .46;
+    assert.ok(worst * reliefPx / stationPx < 2.2, `${descriptor.id}: steepest flank ${worst * reliefPx / stationPx}`);
+    assert.equal(Math.max(...r), 1); assert.equal(Math.min(...r), 0);
+  }
+});
+
+test('snow precedes the musical ridge, no ghost divides are painted; reflection belongs to the completed scenery', async () => {
   const paths = [], transforms = [], stack = []; let points = [];
   const ctx = new Proxy({ globalAlpha: .7, globalCompositeOperation: 'screen',
     createLinearGradient: () => ({ addColorStop() {} }),
@@ -231,8 +254,8 @@ test('materials precede the musical ridge and near spurs; reflection belongs to 
     { timeMs: 64000, durationMs: 520000, quality: 0,
       drawDancingRidge() { ridgeAt = paths.length; ridgeCalls++; } });
   assert.equal(ridgeCalls, 1);
-  assert.ok(paths.slice(0, ridgeAt).some(p => p.length === 5), 'snow is behind the musical ridge');
-  assert.ok(paths.slice(ridgeAt).some(p => p.length === 22), 'near spurs occlude the musical ridge');
+  assert.ok(paths.slice(0, ridgeAt).some(p => p.length > 100), 'snow is behind the musical ridge');
+  assert.ok(!paths.some(p => p.length === 22), 'no translucent divide wedge is painted');
   assert.deepEqual(transforms, [], 'no partial mountain reflection before the completed-scenery reflection');
   assert.equal(ctx.globalAlpha, .7);
   assert.equal(ctx.globalCompositeOperation, 'screen');
@@ -245,11 +268,13 @@ test('adjacent noon light positions cannot flip whole-range material lighting', 
     const colors = [];
     const ctx = new Proxy({ globalAlpha: 1,
       createLinearGradient: () => ({ addColorStop() {} }),
-      fill() { colors.push(hexToRgb(this.fillStyle)); },
+      fill() { colors.push(hexToRgb(this.fillStyle)); shaded.push([this.globalAlpha.toFixed(3), Math.round(points)]); },
+      beginPath() { points = 0; }, moveTo(x, y) { points += x * 3 + y; }, lineTo(x, y) { points += x * 7 + y; },
     }, { get: (object, key) => key in object ? object[key] : () => {} });
+    let points = 0; const shaded = [];
     drawTouringRange(ctx, { width: 1280, height: 720 }, range,
       { timeMs: 64000, durationMs: 520000, lightX });
-    return colors;
+    return lightX === .1 || lightX === .9 ? shaded : colors;
   };
   const left = colorsAt(.499999), right = colorsAt(.500001);
   assert.equal(left.length, right.length);
@@ -257,4 +282,28 @@ test('adjacent noon light positions cannot flip whole-range material lighting', 
     for (const channel of ['r', 'g', 'b']) assert.ok(Math.abs(color[channel] - right[i][channel]) <= 1);
   });
   assert.notDeepEqual(colorsAt(.1), colorsAt(.9), 'lighting still follows the sun over the day');
+});
+
+test('snow shade falls on flanks facing away from the sun', async () => {
+  const range = await loadTouringRange();
+  const viewport = { width: 1280, height: 720 };
+  const shadeTops = lightX => {
+    const fills = []; let pts = [];
+    const ctx = new Proxy({ globalAlpha: 1, createLinearGradient: () => ({ addColorStop() {} }),
+      beginPath() { pts = []; }, moveTo(x, y) { pts.push([x, y, 'm']); }, lineTo(x, y) { pts.push([x, y, 'l']); },
+      fill() { fills.push(pts); } }, { get: (o, k) => k in o ? o[k] : () => {} });
+    drawTouringRange(ctx, viewport, range, { timeMs: 240000, durationMs: 520000, lightX });
+    const geom = rangeGeometry(range, 240000, 520000, viewport);
+    const crest = new Map(geom.pts.map(p => [p.x, p.y]));
+    // The shade path is the compound path whose subpaths start on crest points.
+    const shade = fills.find(f => f.filter(p => p[2] === 'm').length > 1 && crest.has(f[0][0]));
+    let rise = 0;
+    for (let i = 1; i < shade.length; i++) {
+      if (shade[i][2] === 'l' && crest.get(shade[i][0]) === shade[i][1] && crest.get(shade[i - 1][0]) === shade[i - 1][1]
+        && shade[i][0] > shade[i - 1][0]) rise += shade[i - 1][1] - shade[i][1];
+    }
+    return rise;
+  };
+  assert.ok(shadeTops(.85) > 0, 'sun on the right: shaded crests climb rightward (left-facing flanks)');
+  assert.ok(shadeTops(.15) < 0, 'sun on the left: shaded crests fall rightward (right-facing flanks)');
 });
