@@ -468,8 +468,8 @@ V:/Development/touring-trio-base --before-touring --audio <scratch>/anthem.wav
 
 ## M2: metrical jump grammar for Midio
 
-Commits `67e5652`, `5dfaca6` and the follow-up after this record (the
-legacy-landing bound and its test) on `feat/groove-lock`, from `9e9cc76`. The
+Commits `67e5652`, `5dfaca6` and `1e11e16` (the legacy-landing bound and its
+test) on `feat/groove-lock`, from `9e9cc76`. The
 baseline ("before") is again `origin/main` `0b95b77` at
 `V:/Development/touring-trio-base`, so before/target comparisons include M1.
 
@@ -868,7 +868,8 @@ All checks ran at `5dfaca6` unless the row says otherwise.
 | other suites touching Simulation (15 files) | 118/118 pass at `67e5652` |
 | new tests against the `9e9cc76` sim files | fail as listed above |
 | reactive golden digests (M1) | unchanged (pass) |
-| `npm test` (Node 24.22.2, at `5dfaca6`, before the legacy-landing bound) | 5996 tests: 5975 pass, 1 fail, 20 skipped. The one failure is the known shot-planner 50 ms timing gate (619.6 ms under load); `test/shotPlanner.test.mjs` passed 28/28 on two reruns. Log: `.smoke/m2-full-tests.log` |
+| `npm test` (Node 24.22.2) on `1e11e16` | 5997 tests: 5977 pass, 0 fail, 20 skipped (`.smoke/m2-full-tests-final.log`) |
+| `npm test` (Node 24.22.2) on `5dfaca6` | 5996 tests: 5975 pass, 1 fail, 20 skipped. The one failure is the known shot-planner 50 ms timing gate (619.6 ms under load); `test/shotPlanner.test.mjs` passed 28/28 on two reruns. Log: `.smoke/m2-full-tests.log` |
 | `npm run lint` | clean |
 | `npm run check:modules` (Node 24.22.2) | 506 modules parse and link |
 | `npm --prefix ridgeview test` (Node 24.22.2) | 26/26 pass |
