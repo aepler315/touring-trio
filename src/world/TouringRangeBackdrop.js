@@ -1,5 +1,9 @@
-import { hexLerp } from '../utils/color.js';
-import { TOURING_RANGES, selectTouringRange, touringRangeRoute } from './TouringRangeCatalog.js';
+import { hexLerp, oklabShiftHex } from '../utils/color.js';
+import {
+  TOURING_RANGES, selectTouringRange, touringRangeRoute, selectTouringRangeForPrint, touringRangeRouteForPrint,
+} from './TouringRangeCatalog.js';
+import { touringToneCast } from './TouringAtmosphere.js';
+import { isBackdropPrint } from '../audio/songprint/backdropPrint.js';
 
 // Keep only two decoded geographic profiles, not one object/buffer per song.
 // An adopted timeline owns its selected profile and route for replay/export.
@@ -54,6 +58,18 @@ export function loadTouringRange(load = null) {
 export async function loadTouringRangeForSeed(seed, load = null) {
   const range = await loadProfile(selectTouringRange(seed), load);
   return range ? Object.freeze({ ...range, route: touringRangeRoute(seed) }) : null;
+}
+
+// The song's Songprint picks the range and frames the pan (shape, from the
+// composition) and casts the light (from the recording). See
+// TouringRangeCatalog.js and src/audio/songprint/backdropPrint.js.
+export async function loadTouringRangeForPrint(print, load = null) {
+  if (!isBackdropPrint(print)) return null;
+  const range = await loadProfile(selectTouringRangeForPrint(print), load);
+  if (!range) return null;
+  return Object.freeze({ ...range, route: touringRangeRouteForPrint(print), tone: touringToneCast(print),
+    caption: Object.freeze({ ...range.caption,
+      stats: `${range.caption.stats} · range, framing and light read from the song's Songprint` }) });
 }
 
 export function rangePanAt(range, timeMs, durationMs) {
@@ -268,8 +284,11 @@ export function drawTouringRange(ctx, viewport, range, {
   const { pts, bottomY, pan, shoreline, foothills, spurs } = geom;
   const night = Number.isFinite(night01) ? Math.max(0, Math.min(1, night01)) : 0;
   const base = hexLerp(baseColor, airColor, .10);
-  const snow = hexLerp('#f5f7f3', '#a8c1d8', night * .7);
-  const snowShade = hexLerp('#a9bfd6', '#5f80a3', night * .7);
+  // The recording's cast (range.tone) reaches the snow at half strength:
+  // white snow takes the light's colour less than rock and sky do.
+  const cast = range.tone;
+  const snow = oklabShiftHex(hexLerp('#f5f7f3', '#a8c1d8', night * .7), (cast?.da ?? 0) * .5, (cast?.db ?? 0) * .5);
+  const snowShade = oklabShiftHex(hexLerp('#a9bfd6', '#5f80a3', night * .7), (cast?.da ?? 0) * .5, (cast?.db ?? 0) * .5);
   const keyX = Number.isFinite(lightX) ? Math.max(0, Math.min(1, lightX)) : .75;
   ctx.save();
   try {

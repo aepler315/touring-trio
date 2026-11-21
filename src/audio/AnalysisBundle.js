@@ -34,6 +34,7 @@ import { BANDS } from './bands.js';
 import { Role } from '../core/NoteEvent.js';
 import { Lane } from '../core/Casting.js';
 import { buildSongProfile, snapshotSongProfile, PROFILE_VERSION, validSongProfileSnapshot } from './SongProfile.js';
+import { snapshotBackdropPrint } from './songprint/backdropPrint.js';
 
 /** Bump when the shape changes incompatibly. `unpackBundle` refuses a
  *  version it does not know rather than misreading it, because a bundle
@@ -42,8 +43,11 @@ import { buildSongProfile, snapshotSongProfile, PROFILE_VERSION, validSongProfil
  *
  *  5: a bundle's songIdentity is the whole song's (WholeSongIdentity.js).
  *  Version 4 bundles could carry an identity taken from a song's opening;
- *  they are refused, so every song is analysed and identified afresh once. */
-export const BUNDLE_VERSION = 5;
+ *  they are refused, so every song is analysed and identified afresh once.
+ *  6: a bundle carries the song's backdrop Songprint (songprint/backdropPrint.js),
+ *  so a song restored from the cache has its backdrop without re-measuring.
+ *  Version 5 bundles are refused once, so every cached song gets one. */
+export const BUNDLE_VERSION = 6;
 
 const ROLES = [Role.MELODY, Role.RHYTHM, Role.BASS, Role.PAD];
 const LANES = [null, Lane.MIDASUS, Lane.MIDIO, Lane.BROSHI];
@@ -262,6 +266,8 @@ export function packBundle(data, { fingerprint, name = '', identity = null } = {
     // tailored and its ranges matched from -- frozen from the whole song
     // (WholeSongIdentity.js), so every later play looks the same. The
     // customBiome field is vestigial (always null) and kept for the layout.
+    // Optional. The song's backdrop Songprint: six Float32-exact numbers.
+    songprint: snapshotBackdropPrint(data.songprint),
     songIdentity: (() => {
       const id = data.songIdentity;
       if (!id) return null;
@@ -445,6 +451,9 @@ export function unpackBundle(bundle) {
           customBiome: bundle.songIdentity.customBiome || null,
         }
         : null,
+      // Present only when valid, so restoring onto a song (adoptFullAnalysis)
+      // never blanks a print that song already measured.
+      ...(snapshotBackdropPrint(bundle.songprint) ? { songprint: snapshotBackdropPrint(bundle.songprint) } : {}),
       /** Set so the rest of the app can tell a restored analysis from a fresh
        *  one -- for the progress copy, and so a bug here is attributable. */
       fromBundle: true,

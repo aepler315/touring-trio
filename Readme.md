@@ -11,7 +11,9 @@ repository and landscape visualizer. Touring Trio uses its engine and selected
 direction. The [source lineage](docs/touring-trio-lineage.md) records the original
 layer comparison; [trio-first rendering](docs/touring-trio-focus.md) records the
 current foreground/background split. The [real range backdrop](docs/touring-trio-real-range.md)
-records its source, pan and fallback behavior.
+records its source, pan and fallback behavior; each song's hash-free
+[Songprint](docs/touring-trio-real-range.md#songprint-picks-the-range-framing-and-light)
+picks which real range it tours, how it is framed and the light on it.
 
 Live at [touring-trio.onrender.com](https://touring-trio.onrender.com).
 

@@ -90,6 +90,7 @@ import {
   DEFAULT_WORLD_ID, setCustomWorld, clearCustomWorld, getCustomWorld, getWorld, listWorlds, resolveWorldId,
 } from './world/Worlds.js';
 import { fingerprintBufferOffThread } from './audio/FingerprintWorkerClient.js';
+import { songprintOffThread, attachSongprint, songprintOf } from './audio/SongprintWorkerClient.js';
 import { readVisionConfig, persistVisionConfig } from './vision/config.js';
 import { packBundle, unpackBundle } from './audio/AnalysisBundle.js';
 import {
@@ -1590,7 +1591,8 @@ function offerWorldsThenStart(data, extra = {}) {
     // that resolves after the whole-song identity's must not replace it.
     const terrainToken = data.terrainToken = {};
     pendingForRange.terrainReady = prepareTouringTerrain(() => prepareSongTerrain(profile, seed, undefined,
-      { ...(exporting ? { songRangeWaitMs: Infinity } : {}), signature }), touringSceneEnabled(), undefined, seed).then((terrain) => {
+      { ...(exporting ? { songRangeWaitMs: Infinity } : {}), signature }), touringSceneEnabled(), undefined, seed,
+      songprintOf(data), exporting ? { printWaitMs: Infinity } : undefined).then((terrain) => {
       withSignatureSource(terrain, data);
       // A timed-out touring source stays procedural for this timeline's
       // seeks/replay/export. A late download must not change the picture.
@@ -2898,6 +2900,11 @@ async function loadAudioFiles(files, { selection = null, sourceMetadata = null, 
     });
     // Settled either way; a cancelled analysis is not an error.
     analysis.catch(() => {});
+    // The song's Songprint, measured over the whole decoded recording in a
+    // worker while the analysis runs: it picks the touring backdrop's range,
+    // framing and light (TouringRangeCatalog.js). Whole-song from the start,
+    // so an opening's provisional look already has the song's backdrop.
+    const songprintReady = songprintOffThread(audioBuffer, { signal });
     // Fingerprint the song and look it up in the analysis cache. A hit is the
     // whole-song analysis, ready-made.
     const fileSig = isStemDrop ? null : fileSignature(selectedFiles[0], audioBuffer);
@@ -2996,6 +3003,7 @@ async function loadAudioFiles(files, { selection = null, sourceMetadata = null, 
     data.lyricSections = null;
     data.syncedLyrics = null;
     data.audioOverview = buildAudioOverview(audioBuffer);
+    attachSongprint(data, songprintReady);
     const opened = data;
     preparedData = data;
     // The whole analysis lands on the song (and freezes its identity), then
@@ -3471,6 +3479,7 @@ if (fileChooser.isAbsent) {
 // The sample is deterministic (DemoSong is seeded), so its audio is rendered
 // once and every later click replays the same buffer.
 let demoSampleBuffer = null;
+let demoSamplePrint = null;
 
 async function startDemoSample() {
   const selection = beginAudioSelection('sample');
@@ -3506,7 +3515,10 @@ async function startDemoSample() {
   const barMs = (60000 / song.bpm) * 4;
   const boundariesMs = song.sections.map((s) => s.bar0 * barMs);
   boundariesMs.push(song.durationMs);
-  offerWorldsThenStart({
+  // The sample is a recording like any other: its Songprint (measured once)
+  // picks its backdrop too.
+  demoSamplePrint ??= songprintOffThread(playBuffer);
+  const sampleData = {
     title: song.title,
     bpm: song.bpm,
     durationMs: song.durationMs,
@@ -3519,7 +3531,9 @@ async function startDemoSample() {
       boundariesMs,
       confidence: 1,
     },
-  }, { playBuffer, recordingSettings: selectionExportSettings.get(selection) });
+  };
+  attachSongprint(sampleData, demoSamplePrint);
+  offerWorldsThenStart(sampleData, { playBuffer, recordingSettings: selectionExportSettings.get(selection) });
 }
 demoBtnEl?.addEventListener('click', (e) => {
   e.stopPropagation();
@@ -4106,7 +4120,7 @@ function adoptWholeSongIdentity(data) {
   const { seed, songProfile: profile } = identity;
   const signature = dualSummitsSelection({ durationMs: data.durationMs, sourceSha256: data.sourceSha256 });
   const terrain = prepareTouringTerrain(() => prepareSongTerrain(profile, seed, undefined, { songRangeWaitMs: IDENTITY_SONG_RANGE_WAIT_MS, signature }),
-    touringSceneEnabled(), undefined, seed)
+    touringSceneEnabled(), undefined, seed, songprintOf(data))
     .then((t) => withSignatureSource(t, data))
     .catch((err) => {
       console.warn('[identity] terrain for the whole-song identity failed; using the stand-in', err);

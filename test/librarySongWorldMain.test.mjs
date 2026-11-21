@@ -21,7 +21,7 @@ function setup({ rejectStorage = false } = {}) {
   const calls = [], warnings = [], plans = [];
   const ui = { progress: [], loader: element(true), hud: element(false), nav: element(false) };
   const context = vm.createContext({ clearCustomWorld() {}, PROFILE_VERSION: 2, createSongWorldRecord,
-    touringSceneEnabled: () => false, prepareTouringTerrain: load => load(),
+    touringSceneEnabled: () => false, prepareTouringTerrain: load => load(), songprintOf: () => null,
     showProgress: (text) => ui.progress.push(text), loaderEl: ui.loader, hudEl: ui.hud, rangeNavigationEl: ui.nav,
     buildSongIdentity: (d) => (d.songIdentity?.songProfile ? { ...d.songIdentity } : { seed: 88, songProfile: profile }),
     provisionalIdentity: () => ({ seed: 99, songProfile: profile, provisional: true }), dualSummitsSelection,

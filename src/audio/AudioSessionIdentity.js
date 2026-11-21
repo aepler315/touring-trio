@@ -29,9 +29,13 @@ export function sessionSongName(data, fallback = 'song') {
 export function adoptAudioSessionAnalysis(data, full) {
   const sourceTrack = data.sourceTrack;
   const lyricIdentity = data.lyricIdentity;
-  const { lyricSession, lyricSections, syncedLyrics, sourceFileName, sourceSha256 } = data;
+  const { lyricSession, lyricSections, syncedLyrics, sourceFileName, sourceSha256, songprint, songprintReady } = data;
   adoptFullAnalysis(data, full);
   Object.assign(data, { sourceTrack, lyricIdentity, lyricSession, lyricSections, syncedLyrics, sourceFileName, sourceSha256 });
+  // The backdrop Songprint was measured from the whole recording already; a
+  // restored bundle's (the same measurement) only fills it in if missing.
+  if (songprint || !data.songprint) data.songprint = songprint ?? null;
+  if (songprintReady) data.songprintReady = songprintReady;
 }
 
 /** Publish a resolved result only while the load still owns its data. The
