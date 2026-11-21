@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import * as cache from '../src/audio/AnalysisCache.js';
 import * as limits from '../src/audio/loadLimits.js';
 import * as opening from '../src/audio/OpeningAnalysis.js';
+import { attachSongprint, songprintOf } from '../src/audio/SongprintWorkerClient.js';
 import { createAudioSelection } from '../src/audio/AudioSelection.js';
 import { ContinuousPlayback } from '../src/library/ContinuousPlayback.js';
 import { normalizeSourceMetadata } from '../src/audio/SourceMetadata.js';
@@ -25,6 +26,7 @@ const { harness } = vm.runInNewContext(fixtureSource.slice(fixtureSource.indexOf
   vm, assert, cache, opening, ...limits, loadSource, fingerprintBuffer, GrooveFingerprint,
   createAudioSelection, ContinuousPlayback, normalizeSourceMetadata, sessionIdentity,
   ensureRidgeMusicSession, upgradeRidgeMusicSession, AbortController, URLSearchParams, console,
+  attachSongprint, songprintOf,
 });
 
 async function workers(behavior, run) {

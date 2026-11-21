@@ -2949,8 +2949,10 @@ export class BiomeManager {
     // the celestial itself, the mandala/light-rig anchor, and the ocean's
     // reflection glint, so everything tracks the same body.
     const dn = dayNight(this.tSec * 1000, this._dayNightCycleMs);
-    const A = this.touringTrio ? touringScenicProfile(sourceA, dn.night) : sourceA;
-    const B = this.touringTrio ? touringScenicProfile(sourceB, dn.night) : sourceB;
+    // The recording's light cast (Songprint tone), when its backdrop has one.
+    const cast = this.touringBackdrop?.tone ?? null;
+    const A = this.touringTrio ? touringScenicProfile(sourceA, dn.night, cast) : sourceA;
+    const B = this.touringTrio ? touringScenicProfile(sourceB, dn.night, cast) : sourceB;
     // Sunrise and sunset colour, for the Range's sky and air (rangeSkyState).
     this._twilight = twilightAt(cyclePhase01(this.tSec * 1000, this._dayNightCycleMs));
     const sunUp = dn.sunAlt > 0.001;
@@ -5475,7 +5477,7 @@ export class BiomeManager {
     const sil = this.lerpCache.get(A.silhouette, B.silhouette, t);
     const base = this.lerpCache.get(sil, skyMid, 0.28);
     // Lean hard into teal sea + abyssal deep so the plane reads as ocean.
-    const physicalWater = this.touringTrio ? touringWaterPalette(night) : null;
+    const physicalWater = this.touringTrio ? touringWaterPalette(night, this.touringBackdrop?.tone ?? null) : null;
     const water = physicalWater?.water || this._rotated(this.lerpCache.get(base, OCEAN_WATER_BLUE, 0.68));
     const deepWater = physicalWater?.deepWater || this._rotated(this.lerpCache.get(base, OCEAN_DEEP_BLUE, 0.62));
     const cap = this._rotated(this.lerpCache.get(A.celestial.haloColor, B.celestial.haloColor, t));

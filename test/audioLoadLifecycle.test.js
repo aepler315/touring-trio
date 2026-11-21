@@ -12,6 +12,7 @@ import { GrooveFingerprint } from '../src/sim/GrooveFingerprint.js';
 import { ensureRidgeMusicSession, upgradeRidgeMusicSession } from '../src/world/RidgeMotionHistory.js';
 import { EnergyCurves } from '../src/audio/EnergyCurves.js';
 import * as opening from '../src/audio/OpeningAnalysis.js';
+import { attachSongprint, songprintOf } from '../src/audio/SongprintWorkerClient.js';
 import {
   AUDIO_LOAD_LIMITS, accumulateDecodedAudioBytes, accumulateDecodedByteLength, decodedAudioByteLength,
   accumulateEncodedAudioBytes, audioAbortError, validateAudioFiles, validateDecodedAudioBuffer, validateDecodedByteLength,
@@ -34,6 +35,8 @@ function harness() {
     ...cache, fingerprintBuffer, GrooveFingerprint, ...opening, ensureRidgeMusicSession, upgradeRidgeMusicSession,
     running: false, sim: null, lastTimelineData: null, bulkExportArmed: false,
     fingerprintBufferOffThread: async (buffer) => fingerprintBuffer(buffer),
+    // The backdrop Songprint is measured elsewhere (songprintBackdrop tests).
+    songprintOffThread: async () => null, attachSongprint, songprintOf,
     readBulkExportFromUrl: () => null, rangeListening: false, fullAnalysisPending: null, adoptWholeSongIdentity() {}, EARLY_LOOKUP_GRACE_MS: 0,
     AUDIO_LOAD_LIMITS, accumulateDecodedAudioBytes, accumulateDecodedByteLength, decodedAudioByteLength,
     accumulateEncodedAudioBytes, audioAbortError, validateAudioFiles, validateDecodedAudioBuffer, validateDecodedByteLength,

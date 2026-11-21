@@ -143,6 +143,98 @@ The geographic comparison retains its separate presentation and grading.
   remain unmeasured.
 
 
+## Songprint picks the range, framing and light
+
+The backdrop draws from six baked real ranges (`TouringRangeCatalog.js`). The
+range and its pan route used to be picked with a hash of the song's identity
+seed, and that seed hashes the analysed timeline. A live take, a demo or a
+remaster got an unrelated range and route: same-song recordings shared a range
+only 16% of the time, which is chance for six.
+
+They are now read off the song's **Songprint**, the hash-free fingerprint from
+the standalone Songprint project (`src/audio/songprint/`, ported unchanged). Its
+rule is that nothing is hashed or seeded: every output is a continuous function
+of the samples. Shape comes from the composition, colour from the recording.
+
+- **Measured** over the whole decoded recording, in a worker
+  (`songprintWorker.js`), while the analysis runs. It costs about 0.2 s per
+  minute of audio. Because it covers the whole file from the start, an
+  opening's provisional look already has the song's final backdrop, and the
+  whole-song hand-off does not change it. It is stored in the analysis bundle
+  (`BUNDLE_VERSION` 6), Float32-exact, so a cached song selects exactly what a
+  fresh one does.
+- **Range** comes from the outline's *focus*: how firmly the harmony sits on
+  its tonal centre (the outline's first harmonic plus key strength). The
+  outline's three-fold cosine balance splits each pair. Ranges are ordered by
+  the measured ruggedness of their painted crest:
+  - Alaska and Olympic: broad massifs, for firm harmony;
+  - Sierra Nevada and North Cascades: in between;
+  - Sawtooth and Tetons: jagged, for harmony that wanders.
+
+  The cuts are the library's focus tertiles and its even-balance median.
+- **Route** (window width, start and end) comes from harmonic motion and the
+  outline's sine and cosine balance through a smooth, monotone squash. It is
+  continuous, so a near-identical recording gets a near-identical framing. It
+  keeps the forward-only rule.
+- **Light** comes from the recording's tone, Songprint's colour half. A dark,
+  bass-heavy take warms the sky, rock and water slightly; a bright one cools
+  them. A scooped take leans rose, a mid-forward one green. Tone is
+  standardised by the library's own centre and spread (`TONE_LIBRARY`), so a
+  typical recording lands near the smallest visible step (0.02 in OKLab). The
+  warm/cool axis is capped at 0.03 and the whole cast at 0.038, and snow takes
+  half of it. It stays inside the natural alpine palette.
+- **Fallback:** silence, a failed worker, or a live start whose print is still
+  measuring after `PRINT_WAIT_MS` (2 s) uses the old seeded pick. An export
+  always waits for the print.
+- The credit under **Backdrop details** says the range, framing and light were
+  read from the song's Songprint.
+
+Measured over 181 library recordings (four artists; 51 songs with more than one
+recording) through the shipped code:
+
+| | before (hashed seed) | after (Songprint) |
+|---|---:|---:|
+| same-song recordings sharing a range | 15.6% | 67.8% |
+| different songs sharing a range | 16.5% | 16.6% |
+| route distance, same vs different song (AUC) | 0.55 | 0.94 |
+| route distance median, same / different song | 0.63 / 0.69 | 0.18 / 0.65 |
+
+The "before" column models the old pick with one seed per recording, which is
+what `identitySeed` gives. The six app captures below used the app's real seeds.
+Refitting the cuts on five held-out partitions of the songs gives 68–74%
+same-song range agreement (mean 71%), so fitting the cuts did not overfit. The
+grid scheme itself was still chosen on this library: it scored 70% in-sample,
+the best of twelve tried.
+
+Six real recordings, loaded through the app in headless Chrome:
+- *Sail Away To Avalon* studio and semi-acoustic: both Sierra Nevada (old pick:
+  Tetons and Sawtooth).
+- *Blackest Eyes* studio and demo: both Olympic (old pick: Olympic and Alaska).
+- *Kayla* studio and live: Sierra Nevada and North Cascades.
+
+With the cast on and off (about 150 ms apart), the mean sky colour moves:
+- *Sail Away* studio: from (101,143,176) to (116,142,164), warmer;
+- *Kayla* studio: from (93,139,174) to (65,140,189), cooler.
+
+- **Re-encodes:** 24 re-encodes of three tracks (MP3 320k/128k, AAC, Opus,
+  resampled, gain and mono FLAC) all keep their range. Route drift is at most
+  0.013 and cast drift at most 0.006, below the visible step.
+- **Light cast:** median 0.019, maximum 0.038. Same-song recordings differ by a
+  median 0.016, different songs by 0.025.
+- **Limit:** a pick out of six is still a choice. A song whose focus sits near
+  a cut can land either side of it. *Kayla* studio and live, for example, get
+  Sierra Nevada and North Cascades. The route and light have no such edge.
+
+`test/songprintBackdrop.test.mjs` checks these properties on synthesised songs
+with exact ground truth:
+- the same recording gives a byte-identical print;
+- volume, sample rate and lead-in do not move the range, route or light;
+- another instrument tone keeps the range and flips the light;
+- transposition keeps the range;
+- different harmony changes it.
+
+It also covers the bundle round trip, the fallbacks and the worker client.
+
 ## PR validation
 
 The clean full Node run passed: 5,766 cases, 5,746 passed, 20 skipped and zero

@@ -37,3 +37,48 @@ export function touringRangeRoute(seed = 0) {
   // against the walk. Songs vary by range, window and start framing instead.
   return Object.freeze({ spanFrac, fromFrac: lo, toFrac: hi, direction: 'forward' });
 }
+
+// ---------------------------------------------------------------------------
+// Songprint-driven choice (src/audio/songprint/backdropPrint.js).
+//
+// The seeded choice above hashes the song's identity, so another recording of
+// the same song (live, demo, remaster) lands on an unrelated range and route.
+// Here the choice is read off the song's Songprint outline instead: no hash,
+// no random number, a fixed rule for every song.
+//
+// The range follows the harmony's FOCUS, ordered by how rugged each range's
+// painted crest is (mean |slope| per station: Alaska 2.7, Olympic 3.1, Sierra
+// 4.4, North Cascades 7.4, Sawtooth 10.0, Tetons 10.6 per thousand). A song
+// that sits firmly on its tonal centre gets a broad massif; harmony that
+// wanders gets jagged peaks. The outline's three-fold cosine balance (EVEN)
+// splits each pair. The cuts are the library's focus tertiles and even median,
+// so the six ranges are reached about equally often.
+//
+// A pick out of six is still a choice, and a song near a cut can land either
+// side of it. Measured on the 51 songs with more than one recording: 68% of
+// same-song pairs share a range (different songs 17%, chance 17%; the old
+// hashed pick 16%); with the cuts refit on held-out folds of songs, 68-74%.
+// The route is continuous, so it has no such edge.
+export const RUGGED_ORDER = Object.freeze(['alaska-range', 'olympic-mountains', 'sierra-whitney',
+  'north-cascades', 'sawtooth', 'tetons']);
+export const PRINT_CUTS = Object.freeze({ focus: Object.freeze([-0.20, 0.44]), even: 0.02 });
+
+export function selectTouringRangeForPrint(print) {
+  const focus = print.focus < PRINT_CUTS.focus[0] ? 2 : print.focus < PRINT_CUTS.focus[1] ? 1 : 0;
+  const id = RUGGED_ORDER[2 * focus + (print.even >= PRINT_CUTS.even ? 1 : 0)];
+  return TOURING_RANGES.find(range => range.id === id);
+}
+
+// Standardised trait -> 0..1, smooth and monotone; the library spans most of it.
+const unit = z => .5 + .5 * Math.tanh((Number.isFinite(z) ? z : 0) / 1.2);
+
+/** The pan route, continuous in the print: a near-identical recording gets a
+ *  near-identical framing. Same bounds and forward-only rule as the seeded route. */
+export function touringRangeRouteForPrint(print) {
+  return Object.freeze({
+    spanFrac: .32 + .08 * unit(print.motion),
+    fromFrac: .15 * unit(print.odd),
+    toFrac: .85 + .15 * unit(print.even),
+    direction: 'forward',
+  });
+}
