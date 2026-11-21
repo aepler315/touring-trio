@@ -178,9 +178,11 @@ of the samples. Shape comes from the composition, colour from the recording.
   keeps the forward-only rule.
 - **Light** comes from the recording's tone, Songprint's colour half. A dark,
   bass-heavy take warms the sky, rock and water slightly; a bright one cools
-  them. A scooped take leans rose, a mid-forward one green. The cast is
-  bounded at 0.03 in OKLab (about the smallest visible step is 0.02), and snow
-  takes half of it. It stays inside the natural alpine palette.
+  them. A scooped take leans rose, a mid-forward one green. Tone is
+  standardised by the library's own centre and spread (`TONE_LIBRARY`), so a
+  typical recording lands near the smallest visible step (0.02 in OKLab). The
+  warm/cool axis is capped at 0.03 and the whole cast at 0.038, and snow takes
+  half of it. It stays inside the natural alpine palette.
 - **Fallback:** silence, a failed worker, or a live start whose print is still
   measuring after `PRINT_WAIT_MS` (2 s) uses the old seeded pick. An export
   always waits for the print.
@@ -197,11 +199,28 @@ recording) through the shipped code:
 | route distance, same vs different song (AUC) | 0.55 | 0.94 |
 | route distance median, same / different song | 0.63 / 0.69 | 0.18 / 0.65 |
 
+The "before" column models the old pick with one seed per recording, which is
+what `identitySeed` gives. The six app captures below used the app's real seeds.
+Refitting the cuts on five held-out partitions of the songs gives 68–74%
+same-song range agreement (mean 71%), so fitting the cuts did not overfit. The
+grid scheme itself was still chosen on this library: it scored 70% in-sample,
+the best of twelve tried.
+
+Six real recordings, loaded through the app in headless Chrome:
+- *Sail Away To Avalon* studio and semi-acoustic: both Sierra Nevada (old pick:
+  Tetons and Sawtooth).
+- *Blackest Eyes* studio and demo: both Olympic (old pick: Olympic and Alaska).
+- *Kayla* studio and live: Sierra Nevada and North Cascades.
+
+With the cast on and off (about 150 ms apart), the mean sky colour moves:
+- *Sail Away* studio: from (101,143,176) to (116,142,164), warmer;
+- *Kayla* studio: from (93,139,174) to (65,140,189), cooler.
+
 - **Re-encodes:** 24 re-encodes of three tracks (MP3 320k/128k, AAC, Opus,
   resampled, gain and mono FLAC) all keep their range. Route drift is at most
-  0.013 and cast drift at most 0.004.
-- **Light cast:** median 0.011, maximum 0.035. Same-song recordings differ by a
-  median 0.010, different songs by 0.015.
+  0.013 and cast drift at most 0.006, below the visible step.
+- **Light cast:** median 0.019, maximum 0.038. Same-song recordings differ by a
+  median 0.016, different songs by 0.025.
 - **Limit:** a pick out of six is still a choice. A song whose focus sits near
   a cut can land either side of it. *Kayla* studio and live, for example, get
   Sierra Nevada and North Cascades. The route and light have no such edge.

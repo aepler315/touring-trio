@@ -57,7 +57,8 @@ export function touringRangeRoute(seed = 0) {
 // A pick out of six is still a choice, and a song near a cut can land either
 // side of it. Measured on the 51 songs with more than one recording: 68% of
 // same-song pairs share a range (different songs 17%, chance 17%; the old
-// hashed pick 16%). The route is continuous, so it has no such edge.
+// hashed pick 16%); with the cuts refit on held-out folds of songs, 68-74%.
+// The route is continuous, so it has no such edge.
 export const RUGGED_ORDER = Object.freeze(['alaska-range', 'olympic-mountains', 'sierra-whitney',
   'north-cascades', 'sawtooth', 'tetons']);
 export const PRINT_CUTS = Object.freeze({ focus: Object.freeze([-0.20, 0.44]), even: 0.02 });

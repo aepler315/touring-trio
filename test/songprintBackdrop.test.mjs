@@ -138,7 +138,7 @@ test('the light cast is small, bounded and reaches sky, rock, water and nothing 
     assert.ok(Math.abs(cast.db) <= TONE_CAST_MAX.warm + 1e-12);
     assert.ok(Math.abs(cast.da) <= TONE_CAST_MAX.rose + TONE_CAST_MAX.warm * .25 + 1e-12);
   }
-  assert.deepEqual(touringToneCast({ tilt: 2.9, curve: -1.7 }), { da: 0, db: 0 });
+  assert.deepEqual(touringToneCast({ tilt: 2.729, curve: -2.490 }), { da: 0, db: 0 });
   assert.equal(touringToneCast(null), null);
   const cast = touringToneCast(print.lantern);
   const plain = touringScenicProfile({}, .3), lit = touringScenicProfile({}, .3, cast);

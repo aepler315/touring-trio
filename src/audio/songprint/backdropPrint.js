@@ -29,8 +29,11 @@ export const PRINT_CAL = Object.freeze({
   pc2: [0.0664, 0.0652], ps2: [0.0218, 0.0811],
   pc3: [0.0504, 0.1855], ps3: [0.0802, 0.1983],
 });
-/** Songprint's own tone white balance (TONE_CAL in its render.js). */
-export const TONE_CAL = Object.freeze({ tilt0: 2.9, curve0: -1.7, tiltSpan: 5.0, curveSpan: 5.0 });
+/** Library centre/spread of the recording's tone (dB cepstra), measured like
+ *  PRINT_CAL. Songprint's own TONE_CAL (centre 2.9/-1.7, span 5.0) spreads a
+ *  print across a vivid gamut; the backdrop's cast is capped far lower, so it
+ *  standardises against the library's actual spread instead. */
+export const TONE_LIBRARY = Object.freeze({ tilt: Object.freeze([2.729, 2.157]), curve: Object.freeze([-2.490, 2.943]) });
 
 // Songprint's growth gains and ray count, as used to measure PRINT_CAL.
 const GROWTH = { mean: 0.55, detail: 1.2, kappa: 8 };
@@ -112,7 +115,7 @@ export function rawPrintTraits(desc) {
     w += audible; tilt += audible * tone[s * 3]; curve += audible * tone[s * 3 + 1];
   }
   return { rc1, key: desc.keyStrength, motion, rc3, rs3, pc2, ps2, pc3, ps3,
-    tilt: w > 0 ? tilt / w : TONE_CAL.tilt0, curve: w > 0 ? curve / w : TONE_CAL.curve0 };
+    tilt: w > 0 ? tilt / w : TONE_LIBRARY.tilt[0], curve: w > 0 ? curve / w : TONE_LIBRARY.curve[0] };
 }
 
 const z = (raw, name) => (raw[name] - PRINT_CAL[name][0]) / PRINT_CAL[name][1];

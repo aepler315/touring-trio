@@ -1,5 +1,5 @@
 import { hexLerp, oklabShiftHex } from '../utils/color.js';
-import { TONE_CAL } from '../audio/songprint/backdropPrint.js';
+import { TONE_LIBRARY } from '../audio/songprint/backdropPrint.js';
 
 // Physical backdrop colors do not follow the performers' spectral hues.
 // The Teton stage stays alpine through every biome; night is blue and
@@ -18,16 +18,17 @@ const NIGHT = Object.freeze({
 // linearly onto the OKLab a/b plane. The alpine stage keeps its natural
 // colours, so here the same measurement becomes only a slight cast: a
 // bass-heavy, dark recording warms the light, a bright one cools it; a
-// scooped one leans rose, a mid-forward one leans green. TONE_CAL is
-// Songprint's fixed white balance. 0.02 in OKLab is about the smallest
-// visible step: over the 181-recording library the cast has median 0.011
-// and maximum 0.035.
+// scooped one leans rose, a mid-forward one leans green. Tone is
+// standardised by the library's own centre and spread (TONE_LIBRARY), fixed
+// for every song, so typical recordings land at about the smallest visible
+// step (0.02 in OKLab) and the cap keeps every cast inside the alpine
+// palette.
 export const TONE_CAST_MAX = Object.freeze({ warm: 0.03, rose: 0.016 });
 
 export function touringToneCast(print) {
   if (!print || !Number.isFinite(print.tilt) || !Number.isFinite(print.curve)) return null;
-  const warm = Math.tanh((print.tilt - TONE_CAL.tilt0) / TONE_CAL.tiltSpan);
-  const rose = Math.tanh((print.curve - TONE_CAL.curve0) / TONE_CAL.curveSpan);
+  const warm = Math.tanh((print.tilt - TONE_LIBRARY.tilt[0]) / TONE_LIBRARY.tilt[1]);
+  const rose = Math.tanh((print.curve - TONE_LIBRARY.curve[0]) / TONE_LIBRARY.curve[1]);
   // Warm light is +b (toward amber) with a touch of +a.
   return Object.freeze({
     da: TONE_CAST_MAX.rose * rose + TONE_CAST_MAX.warm * .25 * warm,
