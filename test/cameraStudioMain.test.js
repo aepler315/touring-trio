@@ -76,7 +76,7 @@ test('paused composition redraws settled terrain only for the same scene and set
   finish(true); await obsolete;
   assert.equal(draws, 3, 'stale refinement never redraws over a replacement song');
 });
-test('a multi-detail snapshot holds one composition while Camera Studio input is locked', () => {
+test('a snapshot holds the composition while Camera Studio input is locked', () => {
   const start = main.indexOf('const cameraStudioPanel = new CameraStudioPanel(');
   const end = main.indexOf('\nlet cameraStudioStatusAt', start);
   const original = normalizeCameraStudioSettings({ enabled: true, fovDeg: 35 });

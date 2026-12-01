@@ -1,6 +1,6 @@
 // Execute the production display appliers with a real settings store and a
-// real presentation owner: a change made in the settings panel (or by the
-// detail keys) goes store.set -> applySettingChange -> applyDisplayPref.
+// real presentation owner. Diagnostic changes go through the same settings
+// store and appliers as ordinary display preferences.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -70,13 +70,13 @@ for (const paused of [true, false]) test(`grid changes preserve song time and ${
   renderer.dispose();
 });
 
-test('a display change during a snapshot is refused, never saved over the player\'s level', () => {
+test('a display change during a snapshot leaves the player’s saved level intact', () => {
   const prefs = { ...DEFAULT_DISPLAY_PREFS, pixelGrid: 'classic' };
   const storage = memoryStorage();
   const context = vm.createContext({ displayPrefs: prefs, presentation: resolvePresentation(prefs),
     resolvePresentation, syncDisplayControls() {}, perfGovernor: null, running: true,
     paused: true, sim: null, renderer: null, bulkExportArmed: false, console, songRecorder: null, playbackPreparing: false,
-    fitCanvas() {}, snapshotBusy: true, reelSaver: { busy: false } });
+    fitCanvas() {}, snapshotBusy: true, reelSaver: { busy: false }, videoExportSession: { busy: false } });
   const store = wire(context, storage);
   const result = store.set('pixelGrid', 'detailed');
   assert.equal(result.ok, false);
@@ -85,7 +85,7 @@ test('a display change during a snapshot is refused, never saved over the player
   assert.equal(context.displayPrefs.pixelGrid, prefs.pixelGrid);
 });
 
-test('the detail-build checkbox saves a boolean and preserves the manual preset', () => {
+test('the diagnostic detail-build preference saves a boolean and preserves the preset', () => {
   const prefs = { ...DEFAULT_DISPLAY_PREFS, pixelGrid: 'medium', buildPixelDetail: false };
   const storage = memoryStorage();
   storage.setItem('midio-pixel:display:v1', JSON.stringify(prefs));

@@ -48,6 +48,38 @@ function fixture({ touring = true, sky = true, frame = ridgeFrame(), cached = fa
   return { renderer, sim, manager, events, surface };
 }
 
+test('Touring playback captures the finished wireframe at output resolution with a measured palette on fallback', () => {
+  const { surface } = fixture();
+  const canvas = surface(1920, 1080, 'output');
+  canvas.getContext('2d').getTransform = () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
+  let print;
+  const manager = { durationMs: 40000, draw() { assert.fail('Touring must bypass the legacy scenery'); } };
+  const sim = { touringTrio: true, trio: { groundAt: () => 604.8 }, biomes: manager,
+    stageW: 1280, stageH: 720, stageAnchor: { groundY: 604.8 }, touringPrint: () => print,
+    heardTimeMs: 4567, perf: { level: 0, particleMul: 0 }, camera: {}, lerpState: () => ({ worldX: 100 }) };
+  const renderer = createPresentingRenderer({ canvas,
+    presentation: { pixelated: true, cinematicPixel: true, grid: { width: 320, height: 180 }, scaling: 'fit' } });
+  const casts = [];
+  renderer.canvasRenderer.trioCast = { draw(ctx, state, particles, { hue }) { casts.push([ctx.canvas, hue]); } };
+  try {
+    assert.ok(renderer.draw(sim, .5).presented);
+    assert.equal(manager.touringRangeDraw, null);
+    assert.equal(manager.touringWaterDraw.mode, 'wireframe');
+    print = { tilt: 7, curve: -4 };
+    assert.ok(renderer.draw(sim, .5).presented);
+    assert.equal(manager.touringDancingDraw.outputWidth, 1920);
+    assert.equal(renderer.diagnostics.effectiveLook, 'wireframe');
+    assert.equal(renderer.diagnostics.ownedPixelScratchBytes, 0);
+    assert.equal(casts.length, 2);
+    assert.equal(casts[1][0], canvas);
+    assert.notEqual(casts[0][1], casts[1][1], 'a late print colors even the procedural fallback');
+    const capture = renderer.getCaptureSource();
+    assert.equal(capture.canvas, canvas);
+    assert.equal(capture.terrainPixelated, false);
+    assert.equal(capture.drawCaptureFrame, undefined);
+  } finally { renderer.dispose(); }
+});
+
 for (const cached of [false, true]) test(`full-resolution ridge draws after ${cached ? 'cached' : 'direct'} sky, before native near features and scenery reflection`, () => {
   const { renderer, sim, manager, events } = fixture({ cached });
   try {

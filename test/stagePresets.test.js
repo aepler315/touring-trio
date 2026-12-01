@@ -1,5 +1,4 @@
-// The product is pixel-only; shared stage helpers stay for internal rendering
-// and migration of upstream preferences.
+// Shared stage helpers stay available for internal rendering and migration.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -16,12 +15,13 @@ const indexHtml = readFileSync(
 
 // The settings panel is generated from the registry, which keeps the
 // control ids tools drive.
-test('product exposes Cinematic\'s grid and fitting, without a Look, Palette, Dither or Natural Stage menu', async () => {
+test('the retired presentation controls stay out of the Touring UI', async () => {
   const { SETTINGS } = await import('../src/config/settingsRegistry.js');
   const ids = SETTINGS.map(def => def.controlId).filter(Boolean);
   assert.doesNotMatch(indexHtml, /id="stageRes"|value="natural"/);
   assert.match(indexHtml, /id="settingsPanel"/);
-  for (const id of ['display-pixelGrid', 'display-scaling', 'stageFps']) assert.ok(ids.includes(id), id);
+  assert.ok(ids.includes('stageFps'));
+  assert.ok(SETTINGS.filter(def => ['pixelGrid', 'buildPixelDetail', 'scaling'].includes(def.id)).every(def => def.ui === false));
   assert.ok(!SETTINGS.some(def => /^(look|palette|dither|ditherMode|pixelScale|stageRes)$/.test(def.id)));
   assert.ok(!SETTINGS.find(def => def.id === 'pixelGrid').options.some(o => o.value === 'depth' || o.value === 'natural'));
 });

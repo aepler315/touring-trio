@@ -82,6 +82,7 @@ export function applyTransform(v, { tx = 0, ty = 0, rot = 0, scaleX = 1, scaleY 
  */
 export function drawMeshEdges(ctx, mesh, restLengths, points, baseHueDeg, {
   satBase = 68, lightBase = 52, glowBoost = 34, alpha = 0.9, widthBase = 1.6, widthGlow = 2.0,
+  emissive = false,
   outline = false, // true -> a near-black contour pass UNDER the spectral stroke: the silhouette reads razor-sharp against the glow underlays
   light = null, // Movement VII: the celestial light modulates the angle-derived hue/lightness above, it never replaces it
   lights = null, // secondary, local, falloff-limited sources (a kick-synced ground pulse, a nearby character's own glow) -- see LightField.js
@@ -104,11 +105,8 @@ export function drawMeshEdges(ctx, mesh, restLengths, points, baseHueDeg, {
     if (lights) for (const L of lights) collect(L);
   }
 
-  if (outline) {
-    const o = outline === true ? {} : outline;
+  if (outline || emissive) {
     ctx.save();
-    ctx.strokeStyle = o.color || 'rgba(7,10,20,0.85)';
-    ctx.lineWidth = widthBase + (o.widthAdd ?? 2.4);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -116,7 +114,23 @@ export function drawMeshEdges(ctx, mesh, restLengths, points, baseHueDeg, {
       ctx.moveTo(points[i].x, points[i].y);
       ctx.lineTo(points[j].x, points[j].y);
     }
-    ctx.stroke();
+    if (outline) {
+      const o = outline === true ? {} : outline;
+      ctx.strokeStyle = o.color || 'rgba(7,10,20,0.85)';
+      ctx.lineWidth = widthBase + (o.widthAdd ?? 2.4);
+      ctx.stroke();
+    }
+    if (emissive) {
+      // The shared path lets edges at rest emit light. Wide translucent
+      // strokes give a falloff without a filtered canvas layer.
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = `hsla(${baseHueDeg}, 100%, 48%, ${alpha * .10})`;
+      ctx.lineWidth = widthBase + 9;
+      ctx.stroke();
+      ctx.strokeStyle = `hsla(${baseHueDeg}, 100%, 57%, ${alpha * .25})`;
+      ctx.lineWidth = widthBase + 3.5;
+      ctx.stroke();
+    }
     ctx.restore();
   }
   for (let e = 0; e < mesh.edges.length; e++) {
@@ -138,7 +152,7 @@ export function drawMeshEdges(ctx, mesh, restLengths, points, baseHueDeg, {
     const glow = Math.min(1, deform * 3);
 
     let lightness = Math.min(88, lightBase + glow * glowBoost);
-    const sat = Math.min(100, satBase + glow * 22);
+    const sat = emissive ? 96 : Math.min(100, satBase + glow * 22);
 
     if (litMeta.length && len > 0.001) {
       // Rim light: how much this edge faces each source versus turns away
@@ -167,7 +181,7 @@ export function drawMeshEdges(ctx, mesh, restLengths, points, baseHueDeg, {
       }
     }
 
-    if (glow > 0.15) {
+    if (!emissive && glow > 0.15) {
       ctx.strokeStyle = `hsla(${hue.toFixed(0)}, ${sat.toFixed(0)}%, ${lightness.toFixed(0)}%, ${(alpha * 0.35).toFixed(2)})`;
       ctx.lineWidth = widthBase + widthGlow * glow + 3;
       ctx.beginPath();
@@ -177,7 +191,7 @@ export function drawMeshEdges(ctx, mesh, restLengths, points, baseHueDeg, {
     }
 
     ctx.strokeStyle = `hsla(${hue.toFixed(0)}, ${sat.toFixed(0)}%, ${lightness.toFixed(0)}%, ${alpha})`;
-    ctx.lineWidth = widthBase + widthGlow * glow;
+    ctx.lineWidth = widthBase + (emissive ? 0.5 : widthGlow) * glow;
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);

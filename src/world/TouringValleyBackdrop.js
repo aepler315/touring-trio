@@ -26,15 +26,15 @@ export function touringValleyGeometry(valley, { width, height }, routeProgress, 
   // Register the surveyed station at the fixed cast origin, with enough
   // panorama context to fill both edges at the start and finish.
   const anchor = clamp01(anchorX / width);
-  const window = Math.min(.3, first / anchor, (1 - last) / (1 - anchor));
+  const window = Math.min(.202 * (width / height) / (1280 / 720), first / anchor, (1 - last) / (1 - anchor));
   const center = first + (last - first) * progress;
   const mid = (first + last) / 2;
   const farCenter = mid + (center - mid) * .91;
   const start = center - anchor * window, end = start + window;
   const { lo, span } = angleDomain(valley);
-  // The same angle scale preserves the relation between profiles. A small
-  // atmospheric lift exposes the distant mountains above the valley wall.
-  const waterY = height * .56, reliefPx = height * .192;
+  // The shared angle domain preserves both profiles' structure. Compress the
+  // more distant relief and raise it slightly above the valley wall.
+  const waterY = height * .56, reliefPx = height * .221;
   const count = Math.min(384, Math.max(48, Math.ceil(width / 4)));
   const far = [], near = [], foothills = [], shoreline = [];
   let visibleFarSamples = 0;
@@ -44,8 +44,8 @@ export function touringValleyGeometry(valley, { width, height }, routeProgress, 
     const station = center + delta;
     const nearAngle = (sampleAngle(valley.nearSkyline, station) - lo) / span;
     const farAngle = (sampleAngle(valley.farSkyline, farCenter + delta) - lo) / span;
-    const nearY = height * .522 - nearAngle * reliefPx;
-    const farY = height * .49 - farAngle * reliefPx;
+    const nearY = height * .534 - nearAngle * reliefPx;
+    const farY = height * .461 - farAngle * reliefPx * .82;
     const shoreY = height * (.575 + nearAngle * .006 + .003 * Math.sin(station * 46));
     near.push({ x, y: nearY });
     far.push({ x, y: farY });

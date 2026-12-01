@@ -10,8 +10,15 @@
  * line, mid-depth effects and the final composite at full display density
  * -- 1920x1080 on a phone at DPR 2-3, the largest area in the frame. Now
  * the ladder spends those pixels before it reaches the deepest rungs. */
-export function stageOutputSize({ grid, hybrid = false, progressiveDetail = false, fullscreen = false, cssWidth, cssHeight, dpr = 1, exportSize = null, scale = 1 }) {
+export function stageOutputSize({ grid, wireframe = false, hybrid = false, progressiveDetail = false, fullscreen = false, cssWidth, cssHeight, dpr = 1, exportSize = null, scale = 1 }) {
   if (exportSize) return { w: exportSize.w, h: exportSize.h };
+  if (wireframe) {
+    if (![cssWidth, cssHeight, dpr].every(n => Number.isFinite(n) && n > 0)) return { w: 1280, h: 720 };
+    if (fullscreen) return { w: Math.max(1, Math.round(cssWidth * dpr)), h: Math.max(1, Math.round(cssHeight * dpr)) };
+    const quality = Number.isFinite(scale) && scale > 0 ? Math.min(1, scale) : 1;
+    const height = Math.min(1080, Math.min(cssHeight, cssWidth * 9 / 16) * dpr) * quality;
+    return { w: Math.max(1, Math.round(height * 16 / 9)), h: Math.max(1, Math.round(height)) };
+  }
   const native = { w: grid.width, h: grid.height };
   if (progressiveDetail && hybrid && [cssWidth, cssHeight, dpr].every(n => Number.isFinite(n) && n > 0)) {
     const height = fullscreen ? cssHeight * dpr : Math.min(1080, Math.min(cssHeight, cssWidth * 9 / 16) * dpr);

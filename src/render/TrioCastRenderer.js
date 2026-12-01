@@ -30,6 +30,7 @@ export class TrioCastRenderer {
     const trio = sim.trio, m = trio.midio, b = trio.broshi, f = trio.midasus;
     const pose = trio.pose();
     const projected = sim.touringTrio && Number.isFinite(presentation?.worldX);
+    const wireHue = sim.touringTrio && Number.isFinite(presentation?.hue) ? presentation.hue : null;
     if (projected) pose.worldX = presentation.worldX;
     const supportAt = x => trio.ground.heightAt(pose.worldX + x - trio.originX);
     const riders = projected ? trio.valleyRiders?.(pose.worldX, sim.heardTimeMs) : null;
@@ -43,7 +44,7 @@ export class TrioCastRenderer {
     const biomes = sim.biomes || null;
     const light = (biomes && (biomes._groundLight || biomes.light)) || null;
     let midioLights = null, broshiLights = null, midasusLights = null;
-    if (!perf || perf.rimLightEnabled) {
+    if (wireHue === null && (!perf || perf.rimLightEnabled)) {
       const base = fillCastLights(this._castBaseLights || (this._castBaseLights = []), light, null);
       const glows = sim.groundField?.activeGlowScreenLights?.(pose.worldX, pose.originX);
       if (glows && glows.length) {
@@ -71,7 +72,7 @@ export class TrioCastRenderer {
           riders?.broshi.lift ?? b.hopY, b.shadowWidthPx, light, shadowStrength));
       }
       if (broshiDx || broshiShift) ctx.translate(broshiDx, broshiShift);
-      b.draw(ctx, pose, broshiLights, 1);
+      b.draw(ctx, pose, broshiLights, 1, wireHue === null ? null : wireHue - 6);
     } finally { ctx.restore(); }
     const beat = sim.songBeat.snapshotAt(sim.heardTimeMs);
     // trio.gaze: what his wandering has him looking at (TrioWander).
@@ -80,15 +81,15 @@ export class TrioCastRenderer {
       if (shadows) this._drawContactShadow(ctx, contactShadow(m.screenX + midioDx, riders?.midio.y ?? m.groundY + midioShift,
         riders?.midio.lift ?? m.y, m.halfWidth * 2, light, shadowStrength));
       if (midioDx || midioShift) ctx.translate(midioDx, midioShift);
-      this._drawMidio(ctx, pose, trio.performer, trio.clockMs / 1000, 0, null, MIDIO_IDENTITY_HUE, trio.ensemble, midioLights, 1, trio.gaze,
-        beat.freeTime ? null : beat.phase01);
+      this._drawMidio(ctx, pose, trio.performer, trio.clockMs / 1000, 0, null, wireHue ?? MIDIO_IDENTITY_HUE,
+        trio.ensemble, midioLights, 1, trio.gaze, beat.freeTime ? null : beat.phase01, wireHue !== null);
     } finally { ctx.restore(); }
     // Away on a voyage she is drawn by the deep sky, not here.
     if (shadows && f.voyage.depth <= 0) {
       const floor = projected ? supportAt(f.p.x) : f.yFloor;
       this._drawContactShadow(ctx, contactShadow(f.p.x, floor, floor - f.p.y, f.shadowWidthPx, light, shadowStrength));
     }
-    f.draw(ctx, particleMul, midasusLights);
+    f.draw(ctx, particleMul, midasusLights, wireHue === null ? null : wireHue + 6);
     this.drawCount++;
     this.lastDraw = { timeMs: trio.clockMs, midio: 1, broshi: 1,
       midasus: f.voyage.phase === VoyagePhase.DEEP_SPACE ? 0 : 1, voyageActive: f.voyage.active };
@@ -118,7 +119,7 @@ export class TrioCastRenderer {
     ctx.restore();
   }
 
-  _drawMidio(ctx, pose, performer, tSec = 0, melt = 0, apotheosis = null, baseHue = MIDIO_IDENTITY_HUE, ensemble = null, lights = null, focusMul = 1, gaze = null, beatPhase01 = null) {
+  _drawMidio(ctx, pose, performer, tSec = 0, melt = 0, apotheosis = null, baseHue = MIDIO_IDENTITY_HUE, ensemble = null, lights = null, focusMul = 1, gaze = null, beatPhase01 = null, emissive = false) {
     const flash = performer ? performer.goldFlash : 0;
     const blink = performer ? performer.blinkScale : 1;
     const apoProgress = apotheosis ? apotheosis.progress : 0;
@@ -156,20 +157,18 @@ export class TrioCastRenderer {
       rotX: ensemble ? ensemble.rotX(0) : 0,
       rotY: ensemble ? ensemble.rotY(0) : 0,
     };
-    // Midasus style: he wears his eased spectral key-hue (baseHue); the
-    // milestone gold flash still ignites him toward gold (48) on top of it.
-    const hue = flash > 0 ? easeHueDeg(baseHue, REWARD_HUE, flash) : baseHue;
-    // Pale, bright -- the same "pale, never candy" treatment Midasus's
-    // core uses, not the old narrow near-white gold. The color law: his
-    // hue itself (baseHue, above) stays MIDIO_IDENTITY_HUE even through
-    // the Apotheosis -- only saturation/lightness climb with it now.
+    // In Touring, the reward adds light to the song hue. The legacy cast
+    // still lets the reward shift Midio's identity hue toward gold.
+    const hue = !emissive && flash > 0 ? easeHueDeg(baseHue, REWARD_HUE, flash) : baseHue;
     const dials = this._styleDials || styleDials('classic');
     const options = {
       satBase: 32 + flash * 40 + 18 * apoProgress,
-      lightBase: 72 + flash * 12 + 8 * apoProgress,
-      widthBase: dials.widthBase,
+      lightBase: (emissive ? 68 : 72) + flash * 12 + 8 * apoProgress,
+      glowBoost: emissive ? 10 : 34,
+      widthBase: emissive ? 1.8 : dials.widthBase,
       widthGlow: dials.widthGlow,
       rimAmount: dials.rimAmount,
+      emissive,
       // Movement VII: the celestial (and, per LightField's secondary
       // sources, a nearby kick-glow pulse or Midasus's own core) actually
       // lights him now instead of this array only ever being computed.
@@ -202,13 +201,13 @@ export class TrioCastRenderer {
     // copy of the body drawn first so he reads like an instrument catching
     // light, not a flat outline -- brighter on fever and right on the beat.
     const excitement = clamp01(melt / 8); // vibe/fever/apotheosis "melt" doubles as how hard he's glowing
-    const glowAlpha = (0.14 + 0.22 * excitement + 0.28 * breatheBeatFlash) * dials.glowHaloMul * focusMul;
+    const glowAlpha = ((emissive ? 0.08 : 0.14) + 0.22 * excitement + 0.28 * breatheBeatFlash) * dials.glowHaloMul * focusMul;
     if (glowAlpha > 0.02) {
       const glowCenter = applyTransform(hub, transform);
       drawGlowHalo(
         ctx, glowCenter.x, glowCenter.y,
         24 * transform.scaleX, 30 * transform.scaleY,
-        hue, glowAlpha, { sat: 38, light: 74 },
+        hue, glowAlpha, { sat: emissive ? 90 : 38, light: emissive ? 53 : 74 },
       );
     }
     // The crisp pass carries an ink contour underneath so his silhouette

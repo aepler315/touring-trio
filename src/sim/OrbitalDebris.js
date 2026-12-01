@@ -90,7 +90,7 @@ export class OrbitalDebris {
     }
   }
 
-  draw(ctx, hue, rest = 0, mul = 1) {
+  draw(ctx, hue, rest = 0, mul = 1, emissive = false) {
     const sat = Math.round(85 - 40 * rest);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -101,9 +101,9 @@ export class OrbitalDebris {
       const s = this.shards[idx];
       const color = `hsla(${hue},${sat}%,68%,0.48)`;
       ctx.beginPath();
-      // Keep the orbit and note impulses, but let most debris read as tiny
-      // motes. Repeated triangle outlines competed with the three bodies.
-      if (idx % 3 === 0) {
+      // The touring shards are short strokes. The older cast mixes strokes
+      // with tiny motes so the debris stays quieter than the bodies.
+      if (emissive || idx % 3 === 0) {
         const dx = Math.cos(s.rot) * s.size * .6;
         const dy = Math.sin(s.rot) * s.size * .6;
         ctx.strokeStyle = color;

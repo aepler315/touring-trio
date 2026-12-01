@@ -41,14 +41,14 @@ export class SlashBurst {
     while (this.slashes.length && this.slashes[0].age >= SLASH_LIFE_SEC) this.slashes.shift();
   }
 
-  draw(ctx) {
+  draw(ctx, hue = null) {
     if (!this.slashes.length) return;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
     for (const s of this.slashes) {
       const u = s.age / SLASH_LIFE_SEC;
-      ctx.strokeStyle = `hsla(${s.hue.toFixed(0)},70%,80%,${(0.85 * (1 - u)).toFixed(3)})`;
+      ctx.strokeStyle = `hsla(${(hue ?? s.hue).toFixed(0)},70%,80%,${(0.85 * (1 - u)).toFixed(3)})`;
       ctx.lineWidth = 2.6 * (1 - u * 0.6);
       const ext = s.len * (0.4 + 0.6 * u); // the cut extends as it fades
       ctx.beginPath();

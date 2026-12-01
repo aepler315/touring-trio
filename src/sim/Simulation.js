@@ -54,6 +54,7 @@ export class Simulation {
     terrainProfiles = null,
     songTerrain = null,
     touringBackdrop = null,
+    touringPrint = null,
     residency = null,
     chapterState = null,
     rangeListening = true,
@@ -67,6 +68,7 @@ export class Simulation {
     this.paramBus = paramBus;
     this.energyCurves = energyCurves;
     this.touringTrio = !!touringScene;
+    this.touringPrint = touringPrint;
     // Every song plays in Landscape; a missing or retired world id resolves
     // to it.
     this.worldId = resolveWorldId(worldId);

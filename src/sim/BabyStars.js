@@ -175,9 +175,9 @@ export class BabyStars {
     this.trail.step(dtSec, (o, dt) => { o.age += dt; return o.age < o.life; });
   }
 
-  draw(ctx, hue, rest = 0) {
+  draw(ctx, hue, rest = 0, emissive = false) {
     if (!this._meshRest) this._meshRest = computeRestLengths(BABY_STAR_MESH);
-    const sat = Math.round(52 - 22 * rest);
+    const sat = Math.round((emissive ? 87 : 52) - 22 * rest);
     const pulse = this._pulse;
     const epic = this._epic || 0;
 
@@ -185,18 +185,25 @@ export class BabyStars {
     if (this.trail.active.length) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
+      if (emissive) ctx.lineWidth = 0.7;
       for (const p of this.trail.active) {
         const u = p.age / p.life;
-        ctx.fillStyle = `hsla(${hue},${sat}%,74%,${((1 - u) * 0.55).toFixed(3)})`;
+        const color = `hsla(${hue},${sat}%,74%,${((1 - u) * 0.55).toFixed(3)})`;
         ctx.beginPath();
         ctx.arc(p.x, p.y, 1.8 * (1 - u), 0, Math.PI * 2);
-        ctx.fill();
+        if (emissive) {
+          ctx.strokeStyle = color;
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = color;
+          ctx.fill();
+        }
       }
       ctx.restore();
     }
 
     this.stars.forEach((star, i) => {
-      const h = (hue + 24 * (i - 1) + 360) % 360;
+      const h = (hue + (emissive ? 9 : 24) * (i - 1) + 360) % 360;
       const away = star.state !== 'nest';
       // A nesting star "peers" toward whatever the nest is curious about --
       // a small render-only lean (a few px), never touching its physics.
@@ -210,13 +217,18 @@ export class BabyStars {
 
       // Same visualization intensity as the mains: a spectral glow halo that
       // breathes with Midasus's pulse and swells with the song's epic-ness.
-      const glowR = (away ? 13 : 10) * pulse * (1 + 0.3 * epic);
-      drawGlowHalo(ctx, cx, cy, glowR, glowR, h, 0.4 + 0.35 * epic, { sat, light: 80 });
+      if (!emissive) {
+        const glowR = (away ? 13 : 10) * pulse * (1 + 0.3 * epic);
+        drawGlowHalo(ctx, cx, cy, glowR, glowR, h, 0.4 + 0.35 * epic, { sat, light: 80 });
+      }
 
       const scale = (away ? 1.15 : 1) * pulse;
       drawMeshPart(ctx, BABY_STAR_MESH, this._meshRest, {
         tx: cx, ty: cy, rot: star.spin, scaleX: scale, scaleY: scale,
-      }, h, { satBase: sat, lightBase: 76, alpha: away ? 0.95 : 0.82, widthBase: 1.3, outline: true });
+      }, h, {
+        satBase: sat, lightBase: 76, alpha: away ? 0.95 : 0.82,
+        widthBase: emissive ? 0.9 : 1.3, outline: true, emissive,
+      });
     });
 
     // Fourth-wall whisper text overlay removed (was drawing lines like

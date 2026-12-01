@@ -44,7 +44,7 @@ function backdrop(ctx, width, height, alpha) {
 
 /** Smooth path: a 2D context whose transform maps `stage` (the nominal
  *  1280x720 stage) onto the canvas. */
-export function drawTitleCard(ctx, stage, card, songMs) {
+export function drawTitleCard(ctx, stage, card, songMs, { hue = null } = {}) {
   if (!card) return;
   const alpha = titleCardAlpha(songMs);
   if (!(alpha > 0)) return;
@@ -59,15 +59,15 @@ export function drawTitleCard(ctx, stage, card, songMs) {
   ctx.font = `600 13px ${FONT}`;
   ctx.fillStyle = 'rgba(242, 240, 248, 0.5)';
   if ('letterSpacing' in ctx) ctx.letterSpacing = '6px';
-  ctx.fillText(EYEBROW, cx, h * 0.5 - 70 + lift);
+  ctx.fillText(hue === null ? EYEBROW : 'TOURING TRIO', cx, h * 0.5 - 70 + lift);
   if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
   ctx.fillStyle = '#f6f4fb';
   fitFont(ctx, card.title, 600, 54, maxWidth);
   ctx.fillText(card.title, cx, h * 0.5 + 6 + lift);
-  ctx.fillStyle = 'rgba(255, 215, 106, 0.6)';
+  ctx.fillStyle = hue === null ? 'rgba(255, 215, 106, 0.6)' : `hsl(${hue} 90% 75% / .6)`;
   ctx.fillRect(cx - 28, h * 0.5 + 26 + lift, 56, 2);
   if (card.artist) {
-    ctx.fillStyle = 'rgba(255, 215, 106, 0.92)';
+    ctx.fillStyle = hue === null ? 'rgba(255, 215, 106, 0.92)' : `hsl(${hue} 90% 75% / .92)`;
     fitFont(ctx, card.artist, 400, 24, maxWidth, 14);
     ctx.fillText(card.artist, cx, h * 0.5 + 62 + lift);
   }

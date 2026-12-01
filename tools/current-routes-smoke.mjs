@@ -157,7 +157,6 @@ async function exerciseRoute(browser, url, audioPath, row, timeoutMs, outDir, co
       await page.locator('#titleSettings').evaluate(node => { node.open = true; });
       const lyrics = page.locator('#lyricGroundingBtn');
       if (await lyrics.getAttribute('aria-pressed') === 'true') await lyrics.click();
-      await page.locator('#display-pixelGrid').selectOption('classic');
       if (row.id.startsWith('tour-')) {
         assert.equal(await page.locator('#range-tour-toggle').isChecked(), true, 'the Teton tour counts as tours on');
         if (row.id === 'tour-persisted') {

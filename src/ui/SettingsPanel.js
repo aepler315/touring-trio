@@ -173,7 +173,7 @@ export function mountSettingsPanel(root, { store, optionSources = {}, availabili
   const overrideBar = el(doc, 'div', { className: 'settingsOverrides', hidden: true });
   const qualityStatus = el(doc, 'p', { className: 'hint settingStatus', id: 'settingsQualityStatus', role: 'status' });
   const nav = el(doc, 'nav', { className: 'settingsNav', 'aria-label': 'Settings sections' });
-  root.replaceChildren(pendingBar, overrideBar, nav);
+  root.replaceChildren(pendingBar, overrideBar, nav, qualityStatus);
 
   const visible = SETTINGS.filter(def => def.ui !== false && def.section);
   const isEngineering = def => def.tier === 'developer' || def.maturity === 'diagnostic';
@@ -192,7 +192,6 @@ export function mountSettingsPanel(root, { store, optionSources = {}, availabili
     const heading = el(doc, 'h3', { id: `${sectionId}-title`, text: section.label });
     const node = el(doc, 'section', { id: sectionId, className: 'settingsSection', 'aria-labelledby': heading.id, dataset: { section: section.id } },
       [heading, el(doc, 'p', { className: 'hint settingsSectionHint', text: section.description })]);
-    if (section.id === 'appearance') node.append(qualityStatus);
     const jump = el(doc, 'button', { type: 'button', className: 'ghostbtn chipbtn', 'aria-controls': sectionId, text: section.label });
     jump.addEventListener('click', () => {
       if (section.id === 'experiments') node.querySelector('details')?.setAttribute('open', '');

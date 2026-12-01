@@ -2675,10 +2675,11 @@ export class BiomeManager {
   }
 
 
-  drawDeepSky(ctx, voyage, canvas) {
+  drawDeepSky(ctx, voyage, canvas, { hue = null, timeMs = this.tSec * 1000 } = {}) {
     if (!identityAllows(this.world, 'deepSky')) return;
     if (!voyage) return;
-    const nowMs = this.tSec * 1000;
+    const nowMs = timeMs;
+    const colorHue = original => hue ?? original;
     // Voyage geometry uses nominal performer-stage pixels. Touring centers
     // that stage in the padded canvas; the compositor crops the padding.
     // Stretching the drawing into overscan clipped otherwise safe edges and
@@ -2700,7 +2701,7 @@ export class BiomeManager {
       for (const entry of voyage.atlas) {
         // Retained traced curves stay complete after crystallizing. Sparse
         // stars supply dots, not the geometry of the drawing between them.
-        ctx.strokeStyle = `hsla(${entry.hue}, 35%, 82%, ${0.09 * (1 + 1.2 * pulse)})`;
+        ctx.strokeStyle = `hsla(${colorHue(entry.hue)}, 35%, 82%, ${0.09 * (1 + 1.2 * pulse)})`;
         ctx.lineWidth = 0.8;
         ctx.lineCap = 'round';
         if (entry.stroke) drawRetainedSkyStroke(ctx, entry.stroke, sx, sy, ox, oy);
@@ -2720,7 +2721,7 @@ export class BiomeManager {
         }
         for (const s of entry.stars) {
           const twinkle = 0.5 + 0.5 * Math.sin(nowMs * 0.0013 + s.phase);
-          ctx.fillStyle = `hsla(${entry.hue}, 45%, 88%, ${(0.16 + 0.16 * twinkle) * (1 + 1.6 * pulse)})`;
+          ctx.fillStyle = `hsla(${colorHue(entry.hue)}, 45%, 88%, ${(0.16 + 0.16 * twinkle) * (1 + 1.6 * pulse)})`;
           ctx.beginPath();
           ctx.arc(X(s.x), Y(s.y), 1.1 + 0.5 * twinkle, 0, Math.PI * 2);
           ctx.fill();
@@ -2743,18 +2744,18 @@ export class BiomeManager {
         const fade = 1 - u;
         const nx = X(n.x), ny = Y(n.y);
 
-        ctx.strokeStyle = `hsla(${n.hue}, 70%, 85%, ${0.7 * fade})`;
+        ctx.strokeStyle = `hsla(${colorHue(n.hue)}, 70%, 85%, ${0.7 * fade})`;
         ctx.lineWidth = 0.5 + 2 * fade;
         ctx.beginPath();
         ctx.arc(nx, ny, 4 + 62 * easeOut, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.fillStyle = `hsla(${n.hue}, 30%, 96%, ${fade})`;
+        ctx.fillStyle = `hsla(${colorHue(n.hue)}, 30%, 96%, ${fade})`;
         ctx.beginPath();
         ctx.arc(nx, ny, 1 + 3 * fade, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.strokeStyle = `hsla(${n.hue}, 60%, 90%, ${0.5 * fade})`;
+        ctx.strokeStyle = `hsla(${colorHue(n.hue)}, 60%, 90%, ${0.5 * fade})`;
         ctx.lineWidth = 1;
         for (let k = 0; k < 5; k++) {
           const ang = n.phase + (k / 5) * Math.PI * 2;
@@ -2782,7 +2783,7 @@ export class BiomeManager {
       for (const c of voyage.constellations) {
         const life = constellationLife01(c.bornMs, nowMs);
         if (life <= 0) continue;
-        ctx.strokeStyle = `hsla(${c.hue}, 60%, 80%, ${0.45 * life})`;
+        ctx.strokeStyle = `hsla(${colorHue(c.hue)}, 60%, 80%, ${0.45 * life})`;
         ctx.lineWidth = 1.3;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
@@ -2798,7 +2799,7 @@ export class BiomeManager {
             ctx.stroke();
           }
         }
-        ctx.fillStyle = `hsla(${c.hue}, 75%, 90%, ${0.9 * life})`;
+        ctx.fillStyle = `hsla(${colorHue(c.hue)}, 75%, 90%, ${0.9 * life})`;
         for (const p of c.points) {
           ctx.beginPath();
           ctx.arc(X(p.x), Y(p.y), 2.4, 0, Math.PI * 2);
@@ -2818,7 +2819,7 @@ export class BiomeManager {
           const dx = b.x - a.x, dy = b.y - a.y;
           if (dx * dx + dy * dy > 28 * 28) continue;
           const u = i / tr.length;
-          ctx.strokeStyle = `hsla(${b.hue}, 75%, 88%, ${0.6 * u * life})`;
+          ctx.strokeStyle = `hsla(${colorHue(b.hue)}, 75%, 88%, ${0.6 * u * life})`;
           ctx.lineWidth = 1.4;
           ctx.beginPath(); ctx.moveTo(X(a.x), Y(a.y)); ctx.lineTo(X(b.x), Y(b.y)); ctx.stroke();
         }
@@ -2837,10 +2838,10 @@ export class BiomeManager {
       const count = voyage.drawingPointCount ?? 0;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.strokeStyle = `hsla(${voyage.hue}, 65%, 78%, 0.22)`;
+      ctx.strokeStyle = `hsla(${colorHue(voyage.hue)}, 65%, 78%, 0.22)`;
       ctx.lineWidth = 6;
       drawRetainedSkyStroke(ctx, voyage.drawingStroke, sx, sy, ox, oy, count);
-      ctx.strokeStyle = `hsla(${voyage.hue}, 75%, 88%, 0.85)`;
+      ctx.strokeStyle = `hsla(${colorHue(voyage.hue)}, 75%, 88%, 0.85)`;
       ctx.lineWidth = 1.6;
       drawRetainedSkyStroke(ctx, voyage.drawingStroke, sx, sy, ox, oy, count);
     } else {
@@ -2855,11 +2856,11 @@ export class BiomeManager {
         if (dx * dx + dy * dy > GAP * GAP) continue;
         const u = i / trail.length;
         const ax = X(a.x), ay = Y(a.y), bx = X(b.x), by = Y(b.y);
-        ctx.strokeStyle = `hsla(${b.hue}, 65%, 78%, ${0.22 * u})`;
+        ctx.strokeStyle = `hsla(${colorHue(b.hue)}, 65%, 78%, ${0.22 * u})`;
         ctx.lineWidth = 6;
         ctx.lineCap = 'round';
         ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
-        ctx.strokeStyle = `hsla(${b.hue}, 75%, 88%, ${0.85 * u})`;
+        ctx.strokeStyle = `hsla(${colorHue(b.hue)}, 75%, 88%, ${0.85 * u})`;
         ctx.lineWidth = 1.6;
         ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
       }
@@ -2869,8 +2870,8 @@ export class BiomeManager {
     for (const s of voyage.sparkles) {
       const life = 1 - s.age / 0.6;
       if (life <= 0) continue;
-      ctx.fillStyle = `hsla(${s.hue}, 80%, 88%, ${0.85 * life})`;
-      ctx.fillRect(X(s.x) - 1, Y(s.y) - 1, 2.2, 2.2);
+      ctx.fillStyle = `hsla(${colorHue(s.hue)}, 80%, 88%, ${0.85 * life})`;
+      ctx.beginPath(); ctx.arc(X(s.x), Y(s.y), 1.1, 0, Math.PI * 2); ctx.fill();
     }
 
     // Micro-slashes: each melody onset cuts a brief bright line at her
@@ -2881,7 +2882,7 @@ export class BiomeManager {
       if (u >= 1) continue;
       const ext = 8 + 14 * u;
       const sx2 = X(s.x), sy2 = Y(s.y);
-      ctx.strokeStyle = `hsla(${s.hue}, 75%, 85%, ${0.9 * (1 - u)})`;
+      ctx.strokeStyle = `hsla(${colorHue(s.hue)}, 75%, 85%, ${0.9 * (1 - u)})`;
       ctx.lineWidth = 1.6 * (1 - u * 0.5);
       ctx.beginPath();
       ctx.moveTo(sx2 - Math.cos(s.ang) * ext, sy2 - Math.sin(s.ang) * ext);
@@ -2896,11 +2897,11 @@ export class BiomeManager {
     if (voyage.phase === VoyagePhase.DEEP_SPACE) {
       const r = 2 + 3 * (1 - voyage.depth);
       const px = X(voyage.p.x), py = Y(voyage.p.y);
-      ctx.fillStyle = `hsla(${voyage.hue}, 60%, 85%, ${0.28 * voyage.depth})`;
+      ctx.fillStyle = `hsla(${colorHue(voyage.hue)}, 60%, 85%, ${0.28 * voyage.depth})`;
       ctx.beginPath();
       ctx.arc(px, py, r * 3.4, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = `hsla(${voyage.hue}, 80%, 92%, ${0.6 + 0.4 * voyage.depth})`;
+      ctx.fillStyle = `hsla(${colorHue(voyage.hue)}, 80%, 92%, ${0.6 + 0.4 * voyage.depth})`;
       ctx.beginPath();
       ctx.arc(px, py, r, 0, Math.PI * 2);
       ctx.fill();

@@ -79,6 +79,9 @@ export class PresentingRenderer {
   }
   draw(sim, alpha, { preparing = false } = {}) {
     if (this._disposed) return this.output.failFrame('disposed');
+    if (sim?.touringTrio && sim.trio && sim.biomes && typeof this.canvasRenderer.drawTouringScenery === 'function') {
+      return this._drawTouring(sim, alpha, preparing);
+    }
     // Direct/voxel and native-only paths keep painting their complete ridge.
     // Only the hybrid Touring compositor may ask for a native cut.
     if (sim?.biomes) sim.biomes.highResolutionTouringRidge = false;
@@ -279,6 +282,39 @@ export class PresentingRenderer {
     this.output.diagnostics.qualityLevel = sim?.perf?.level ?? null;
     return result;
   }
+  _drawTouring(sim, alpha, preparing) {
+    const started = performance.now();
+    this._releaseSky();
+    this._releaseDirect();
+    this.output.cinematic?.suspend();
+    const canvas = this.output.beginDirectFrame();
+    if (!canvas) return this.output.diagnostics.frame;
+    this._directFrame = false;
+    this._voxelFrame = false;
+    const scene = this.canvasRenderer;
+    scene.canvas = canvas;
+    scene.ctx = canvas.getContext('2d');
+    scene.ctx.imageSmoothingEnabled = true;
+    scene.outputCover = this.output.presentation.scaling === 'cover';
+    scene.deferTrioForeground = false;
+    scene.deferPostEffects = false;
+    scene.deferSceneCaptures = preparing;
+    scene.pixelPolicy = pixelRenderPolicy();
+    try { scene.draw(sim, alpha); }
+    catch (error) { scene.discardFrameCaptures?.(); this.output.failFrame('scene-draw'); throw error; }
+    if (preparing) scene.discardFrameCaptures?.();
+    const result = this.output.finishDirectFrame({ terrainPixelated: false });
+    this._directFrame = !!result.presented;
+    Object.assign(this.output.diagnostics, {
+      requestedLook: 'wireframe', effectiveLook: 'wireframe', rangePipeline: 'wireframe',
+      working: { width: canvas.width, height: canvas.height }, hybridSky: false, effectiveGrid: null,
+      ownedPixelScratchBytes: 0, pixelEffectScratchBytes: 0,
+      progressiveDetail: { active: false }, qualityLevel: sim.perf?.level ?? null,
+      presentationCpuMs: performance.now() - started,
+    });
+    return result;
+  }
+
   _drawVoxelRange(source) {
     const canvas = this.output.beginDirectFrame();
     if (!canvas) return this.output.diagnostics.frame;

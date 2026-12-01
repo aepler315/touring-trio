@@ -1,5 +1,6 @@
 import { hashSeed, mulberry32 } from '../utils/math.js';
 import { hexLerp } from '../utils/color.js';
+import { strokeTouringWire } from './TouringWireframe.js';
 
 // Falling snow over the touring stage, painted at output resolution in the
 // foreground fit. Every flake is a pure function of heard time, song seed and
@@ -65,7 +66,9 @@ export function snowfallFlakes(stage, layerKey, {
 }
 
 export function drawTouringSnowfall(ctx, stage, layerKey, options = {}) {
-  const flakes = snowfallFlakes(stage, layerKey, options);
+  const wireframe = Number.isFinite(options.hue);
+  const flakes = snowfallFlakes(stage, layerKey, wireframe
+    ? { ...options, particleMul: (options.particleMul ?? 1) * .32 } : options);
   if (!flakes.length) return { layer: layerKey, flakes: 0 };
   const night = Number.isFinite(options.night01) ? Math.max(0, Math.min(1, options.night01)) : 0;
   ctx.save();
@@ -75,8 +78,16 @@ export function drawTouringSnowfall(ctx, stage, layerKey, options = {}) {
     ctx.fillStyle = hexLerp('#f4f7fb', '#bccbdc', night * .75);
     ctx.beginPath();
     const dy = Number.isFinite(options.offsetY) ? options.offsetY : 0;
-    for (const f of flakes) ctx.rect(f.x, f.y + dy, f.s, f.s);
-    ctx.fill();
+    if (wireframe) {
+      for (const { x, y, s } of flakes) {
+        ctx.moveTo(x, y + dy);
+        ctx.lineTo(x + s * .44, y + dy + s);
+      }
+      strokeTouringWire(ctx, options.hue, { width: .69, alpha: .43, light: 77, glow: 0 });
+    } else {
+      for (const f of flakes) ctx.rect(f.x, f.y + dy, f.s, f.s);
+      ctx.fill();
+    }
   } finally { ctx.restore(); }
   return { layer: layerKey, flakes: flakes.length };
 }

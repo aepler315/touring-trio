@@ -43,13 +43,13 @@ export function touringDancingRidgeGeometry(viewport, {
       + .045 * Math.sin(sourceX / 9.7 + phase * 3.13);
     const spectrum = bandAt(bands, sourceX / 290);
     const mass = clamp01(.9 * clamp01(.5 + (broad - .5) * (sky ? .9 : 1.8)) + .1 * spectrum);
-    const shoreY = sky ? height * (.265 + .008 * Math.sin(u * 8.2 + phase))
+    const shoreY = sky ? height * (.255 + .008 * Math.sin(u * 8.2 + phase))
       : (shorelineYAt ? shorelineYAt(u) : height * .585);
     const sourceY = sourceHeightAt(sourceCrest, u);
     // The musical ridge has its own seeded relief. The measured skyline
     // only limits occlusion; copying its profile at 45% height made every
     // summit appear twice in the same scene.
-    const composedY = sky ? height * (.229 - .101 * mass)
+    const composedY = sky ? height * (.232 - .070 * mass)
       : (crestYAt ? crestYAt(u) : height * (.535 - .175 * mass));
     const restingY = composedY;
     const aboveFoot = shoreY - restingY;

@@ -1006,18 +1006,6 @@ html, body {
 #settingsBtn, #fullscreenBtn {
   line-height: 1;
 }
-/* Pixel detail stepper: - Medium + (main.js, src/ui/DetailSnapshots.js). */
-.detailControls {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-.detailLevel {
-  min-width: 5.5em;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
 #snapshotBtn[aria-busy="true"] {
   opacity: 0.6;
   cursor: progress;
@@ -1026,9 +1014,6 @@ html, body {
 #hudRight.snapshotBusy button:not(#stopBtn) {
   opacity: 0.5;
   cursor: progress;
-}
-@media (max-width: 600px) {
-  .detailLevel { min-width: 4.5em; font-size: 0.9em; }
 }
 
 /* On-device FPS HUD (mobile performance round): small, always-on-top,

@@ -995,11 +995,12 @@ export class Broshi {
     return { x: x - half, y: y - 175, w: 2 * half, h: 240 };
   }
 
-  draw(ctx, pose, lights = null, focusMul = 1) {
+  draw(ctx, pose, lights = null, focusMul = 1, wireHue = null) {
     if (this.burrow.depth > 0.02) return; // he's underground; Renderer draws the Burrow band instead
     // Midasus style: a pale pitch-class spectral hue (eased in update), not
     // the old green->red raptor skin. Rabid reads as heat/brightness below.
-    const baseHue = this.hue;
+    const baseHue = wireHue ?? this.hue;
+    const emissive = wireHue !== null;
     const x = this.renderX;
     const y = this.groundY - this.hopY - this._groundLiftPx();
     // Which way he faces: mirrors his whole glyph (and the tongue, spittle
@@ -1022,7 +1023,7 @@ export class Broshi {
       const ringFrame = Math.floor((this._nowMs || 0) * RING_JITTER_HZ / 1000);
       ctx.save();
       ctx.globalAlpha = 0.38 * this.rho * focusMul;
-      ctx.strokeStyle = '#e8f2ff';
+      ctx.strokeStyle = emissive ? `hsl(${baseHue} 95% 73%)` : '#e8f2ff';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       for (let i = 0; i <= 14; i++) {
@@ -1038,7 +1039,7 @@ export class Broshi {
 
     // tongue (behind head, extends forward/down)
     if (this.tongue.len > 0.5) {
-      ctx.strokeStyle = 'rgba(200,228,255,0.85)';
+      ctx.strokeStyle = emissive ? `hsl(${baseHue} 92% 76% / 0.85)` : 'rgba(200,228,255,0.85)';
       ctx.lineWidth = 1.8;
       ctx.beginPath();
       ctx.moveTo(6, -16);
@@ -1049,9 +1050,13 @@ export class Broshi {
       ctx.lineTo(endX, endY);
       ctx.stroke();
     }
-    ctx.fillStyle = 'rgba(200,230,255,0.8)';
-    for (const p of this.spittle.active) {
-      ctx.fillRect(6 + p.x - 1, -16 + p.y - 1, 2.4, 2.4); // sparks, not droplets
+    if (emissive) {
+      ctx.strokeStyle = `hsl(${baseHue} 95% 72% / 0.8)`;
+      ctx.lineWidth = 0.5;
+      for (const p of this.spittle.active) ctx.strokeRect(6 + p.x - 1, -16 + p.y - 1, 2.4, 2.4);
+    } else {
+      ctx.fillStyle = 'rgba(200,230,255,0.8)';
+      for (const p of this.spittle.active) ctx.fillRect(6 + p.x - 1, -16 + p.y - 1, 2.4, 2.4);
     }
 
     ctx.restore(); // done with the ctx.translate-relative aura/tongue/spittle drawing
@@ -1077,16 +1082,19 @@ export class Broshi {
     );
     const glyphOpts = {
       satBase: 38 + 18 * this.rho,
-      lightBase: 54 + 14 * this.rho,
-      widthBase: 2.2,
+      lightBase: (emissive ? 66 : 54) + 14 * this.rho,
+      glowBoost: emissive ? 10 : 34,
+      widthBase: emissive ? 1.65 : 2.2,
       widthGlow: 2.1,
       lights, // Movement VII: celestial + any nearby secondary lights (see LightField.js)
+      emissive,
     };
 
     // Modest under-glow — big halos washed him out next to Midio.
-    const glowAlpha = 0.12 + 0.18 * this.rho + 0.22 * this.beatFlash;
+    const glowAlpha = (emissive ? 0.065 : 0.12) + 0.18 * this.rho + 0.22 * this.beatFlash;
     const glowCenter = applyTransform(bodyHub, group);
-    drawGlowHalo(ctx, glowCenter.x, glowCenter.y, 22 * Math.abs(group.scaleX), 18 * group.scaleY, baseHue, glowAlpha, { sat: 36, light: 72 });
+    drawGlowHalo(ctx, glowCenter.x, glowCenter.y, 22 * Math.abs(group.scaleX), 18 * group.scaleY,
+      baseHue, glowAlpha, { sat: emissive ? 90 : 36, light: emissive ? 53 : 72 });
 
     // Ink contour under the crisp strokes: silhouette stays sharp.
     drawMeshPart(ctx, bodyMeshClean, this._bodyRest, group, baseHue, { ...glyphOpts, outline: { widthAdd: 3.2 } });
@@ -1103,7 +1111,7 @@ export class Broshi {
     const jawTip = BROSHI_JAW.vertices[1];
     const jawMesh = { vertices: [BROSHI_JAW.vertices[0], { x: jawTip.x, y: jawTip.y + this.jawOpen * 10 }], edges: BROSHI_JAW.edges };
     drawMeshPart(ctx, jawMesh, this._jawRest, group, baseHue + 12, {
-      satBase: 28, lightBase: 58, widthBase: 1.5, outline: true,
+      satBase: 28, lightBase: 58, widthBase: 1.5, outline: true, emissive,
     });
 
     const tailRad = (this.tailAngle * Math.PI) / 180;
@@ -1115,13 +1123,13 @@ export class Broshi {
     };
     const tailMesh = { vertices: [tailBase, tailTip], edges: BROSHI_TAIL.edges };
     drawMeshPart(ctx, tailMesh, this._tailRest, group, baseHue - 8, {
-      satBase: 30, lightBase: 50, widthBase: 1.6, outline: true,
+      satBase: 30, lightBase: 50, widthBase: 1.6, outline: true, emissive,
     });
 
     // Rabid lights the eye white-hot rather than switching to predatory red.
     const eyeLit = this.rho > 0.3;
     drawMeshPart(ctx, BROSHI_EYE, this._eyeRest, group, baseHue, {
-      satBase: 28, lightBase: eyeLit ? 90 : 22, alpha: eyeLit ? 0.55 + 0.4 * this.rho : 0.95,
+      satBase: emissive ? 75 : 28, lightBase: eyeLit ? 90 : (emissive ? 54 : 22), alpha: eyeLit ? 0.55 + 0.4 * this.rho : 0.95,
       widthBase: 1.4,
     });
 
@@ -1138,14 +1146,8 @@ export class Broshi {
       ctx.translate(x, y);
       ctx.rotate(group.rot);
       ctx.scale(DRAW_SCALE, DRAW_SCALE);
-      // Lightness kept well under the body's own near-white wireframe --
-      // at ~85% the hue barely reads at all, and the membrane vanished into
-      // "more wireframe" instead of standing out as its own translucent
-      // panel.
       ctx.globalAlpha = 0.6 * w * focusMul;
-      ctx.fillStyle = `hsla(${baseHue},75%,62%,0.6)`;
-      ctx.strokeStyle = `hsla(${baseHue - 10},85%,80%,1)`;
-      ctx.lineWidth = 2.2 / DRAW_SCALE;
+      if (!emissive) ctx.fillStyle = `hsla(${baseHue},75%,62%,0.6)`;
       for (const side of [-1, 1]) {
         // A big, unmissable sweep reaching well clear of the body silhouette
         // (his mesh spans roughly -20..20 local units) -- these are meant to
@@ -1153,10 +1155,27 @@ export class Broshi {
         const spanX = side * 48 * w, sweepY = -34 * w;
         ctx.beginPath();
         ctx.moveTo(0, -8);
-        ctx.quadraticCurveTo(side * 20, -12 + sweepY * 0.6, spanX, -6 + sweepY);
-        ctx.quadraticCurveTo(side * 22, 10, 0, 10);
-        ctx.closePath();
-        ctx.fill();
+        if (emissive) {
+          const jointX = spanX * .48, jointY = -4 + sweepY * .27;
+          ctx.lineTo(jointX, -10 + sweepY * .65);
+          ctx.lineTo(spanX, -6 + sweepY);
+          ctx.lineTo(jointX, jointY);
+          ctx.lineTo(0, 10);
+          ctx.closePath();
+          ctx.moveTo(0, -8);
+          ctx.lineTo(jointX, jointY);
+          ctx.lineTo(jointX, -10 + sweepY * .65);
+          ctx.strokeStyle = `hsl(${baseHue - 10} 100% 56% / 0.30)`;
+          ctx.lineWidth = 7 / DRAW_SCALE;
+          ctx.stroke();
+        } else {
+          ctx.quadraticCurveTo(side * 20, -12 + sweepY * 0.6, spanX, -6 + sweepY);
+          ctx.quadraticCurveTo(side * 22, 10, 0, 10);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.strokeStyle = `hsla(${baseHue - 10},85%,80%,1)`;
+        ctx.lineWidth = 2.2 / DRAW_SCALE;
         ctx.stroke();
       }
       ctx.restore();
@@ -1165,17 +1184,21 @@ export class Broshi {
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(DRAW_SCALE * fx, DRAW_SCALE);
+    if (emissive) {
+      ctx.strokeStyle = `hsl(${baseHue} 95% 73% / 0.7)`;
+      ctx.lineWidth = 0.65;
+    } else ctx.fillStyle = 'rgba(150,220,255,0.7)';
     for (const d of this.drool.active) {
-      ctx.fillStyle = 'rgba(150,220,255,0.7)';
       ctx.beginPath();
       ctx.arc(12, -16 + d.y, 1.5, 0, Math.PI * 2);
-      ctx.fill();
+      if (emissive) ctx.stroke();
+      else ctx.fill();
     }
 
     ctx.restore();
 
     // Midasus-style note slashes: bright additive cuts along his hops, drawn
     // last in absolute space so they read over his silhouette.
-    this.slashes.draw(ctx);
+    this.slashes.draw(ctx, wireHue);
   }
 }

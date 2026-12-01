@@ -95,6 +95,43 @@ test('the restored cast renderer paints the three musical meshes', async () => {
   } finally { sim.dispose(); }
 });
 
+test('the touring cast follows the song hue even during brightly colored moves', async () => {
+  const { TrioCastRenderer } = await import('../src/render/TrioCastRenderer.js');
+  const sim = scene();
+  try {
+    sim.step(50, 1000);
+    const { broshi, midasus, performer } = sim.trio;
+    broshi.hue = 225;
+    broshi.rho = 0.7;
+    broshi.tongue.len = 12;
+    broshi._discWings = 0.8;
+    broshi.spittle.spawn({ x: 4, y: 6 });
+    broshi.drool.spawn({ y: 4 });
+    broshi.slashes.add(broshi.renderX, broshi.groundY - 40, 0, 20, 300);
+    midasus.hue = 165;
+    midasus.slashes.push({ x: midasus.p.x, y: midasus.p.y, ang: 0, len: 20, age: 0, hue: 280 });
+    midasus.particles.spawn({ x: midasus.p.x, y: midasus.p.y, size: 3, age: 0, life: .3, hue: 110 });
+    performer.goldFlash = 1;
+    const colors = [];
+    const ctx = new Proxy({ globalAlpha: 1,
+      createRadialGradient: () => ({ addColorStop(_offset, color) { colors.push(color); } }),
+    }, {
+      get: (target, key) => key in target ? target[key] : () => {},
+      set(target, key, value) {
+        if (typeof value === 'string' && (key === 'strokeStyle' || key === 'fillStyle')) colors.push(value);
+        target[key] = value;
+        return true;
+      },
+    });
+    new TrioCastRenderer().draw(ctx, sim, 1, { worldX: sim.trio.worldX, hue: 0 });
+    const hues = colors.map(color => /^hsla?\((-?\d+(?:\.\d+)?)/.exec(color)?.[1]).filter(h => h != null).map(Number);
+    assert.ok(hues.length > 20, 'the body strokes and effects reach the canvas');
+    assert.ok(hues.every(h => Math.abs(((h + 540) % 360) - 180) <= 18), `song hue should own the cast: ${[...new Set(hues)]}`);
+    assert.equal(broshi.hue, 225, 'drawing cannot change tracked bass hue');
+    assert.equal(midasus.hue, 165, 'drawing cannot change tracked note hue');
+  } finally { sim.dispose(); }
+});
+
 test('touring ground and cast share the visible bottom support after overscan and output scaling', () => {
   for (const [scale, wantX, wantY] of [[1, 435.2, 604.8], [1.5, 652.8, 907.2]]) {
     let tx = 0, ty = 0;

@@ -1,4 +1,5 @@
 import { drawTouringForeground, TOURING_SUPPORT_FRAC } from './TouringForeground.js';
+import { drawTouringScenery } from './TouringScenery.js';
 import { CanvasBuffers } from './CanvasResidency.js';
 import { drawPixelGlow, pixelHeatOffset } from './PixelEffects.js';
 import { TrioCastRenderer } from './TrioCastRenderer.js';
@@ -213,6 +214,10 @@ export class Renderer {
 
   discardFrameCaptures() { this._frameCaptures = null; }
 
+  drawTouringScenery(ctx, stage, sim, worldX, fit) {
+    drawTouringScenery(ctx, stage, sim, worldX, fit);
+  }
+
   draw(sim, alpha) {
     this.discardFrameCaptures();
     this.drawCount++;
@@ -279,6 +284,7 @@ export class Renderer {
     const camera = sim.touringTrio ? { ...sim.camera, zoom: 1, roll: 0, shakeX: 0, shakeY: 0 }
       : presentationCamera(sim.camera, this.rangePresentation, sim.biomes);
     const biomeManager = sim.biomes || null;
+    const touringWireframe = sim.touringTrio && sim.trio && biomeManager;
     const narrative = sim.rangeNarrativeAt?.() || null;
     this.rangeListeningActive = !!narrative;
     const groundY = sim.stageAnchor?.groundY ?? sim.midio?.groundY ?? 625;
@@ -384,7 +390,13 @@ export class Renderer {
     } else if (biomeManager) {
       biomeManager.rangePresentation = null;
     }
-    if (biomeManager) {
+    if (touringWireframe) {
+      ctx.save();
+      try {
+        ctx.setTransform(sx, 0, 0, sy, outputFit.x, outputFit.y);
+        this.drawTouringScenery(ctx, viewStage, sim, pose.worldX, outputFit);
+      } finally { ctx.restore(); }
+    } else if (biomeManager) {
       biomeManager.salience = salience;
       biomeManager.draw(ctx, stage, pose.worldX, pose.midioX, worldParticleMul, perf, groundView);
     } else {
@@ -393,7 +405,7 @@ export class Renderer {
       this._drawGround(ctx, groundView.stage, pose, groundY);
     }
     // Water/sky/terrain draw in biomes; the ground response lights them.
-    if (biomeManager?.world?.kind === 'alpine' && biomeManager._pass?.('ground-response') !== false) {
+    if (!touringWireframe && biomeManager?.world?.kind === 'alpine' && biomeManager._pass?.('ground-response') !== false) {
       const lights = [];
       this._groundResponse.draw(ctx, { receivers: biomeManager._groundReceivers,
         lights, nowMs: sim.heardTimeMs ?? sim.timeMs,
@@ -432,10 +444,10 @@ export class Renderer {
       captions: sim.rangeCaptions || sim.rangeCaption, titleCard: sim.titleCard || null,
       titleCardMs: sim.heardTimeMs ?? sim.timeMs, grid: this.pixelPolicy?.grid,
       hud: sim.conductor && this.hudInFrame && !narrative ? { width: nominalW, height: nominalH } : null } : null;
-    if (!deferPost) this._drawBloom(ctx, canvas, sim, salience);
+    if (!deferPost && !touringWireframe) this._drawBloom(ctx, canvas, sim, salience);
     // After bloom, not before: heat is a lens on the whole scene, so it
     // should bend the glow bloom just added too, not just the world under it.
-    if (!deferPost) this._drawHeatDistortion(ctx, canvas, sim, pose, viewStage, outputFit);
+    if (!deferPost && !touringWireframe) this._drawHeatDistortion(ctx, canvas, sim, pose, viewStage, outputFit);
     if (!deferPost && (narrative || (sim.filmFinish && (perf ? perf.heavyPostFx : true)))) {
       // Film finish was authored in logical space; scale its fill rects.
       ctx.setTransform(sx, 0, 0, sy, outputFit.x, outputFit.y);
@@ -486,7 +498,8 @@ export class Renderer {
           drawPixelTitleCard(ctx, sim.titleCard, cardMs, { grid: this.pixelPolicy.grid });
         } else {
           ctx.setTransform(sxFixed, 0, 0, syFixed, outputFit.x, outputFit.y);
-          drawTitleCard(ctx, { width: nominalW, height: nominalH }, sim.titleCard, cardMs);
+          drawTitleCard(ctx, { width: nominalW, height: nominalH }, sim.titleCard, cardMs,
+            { hue: touringWireframe ? biomeManager.touringWireHue : null });
         }
       } catch (err) { console.warn('[title card]', err); }
       ctx.setTransform(1, 0, 0, 1, 0, 0);

@@ -227,7 +227,7 @@
         <select id="videoExportFps"><option value="30">30 fps</option><option value="60">60 fps</option></select>
       </fieldset>
       <p id="videoExportSummary" class="hint"></p>
-      <p class="hint">H.264 video + AAC audio. Files stay on your device. The trio and foreground render at video resolution; pixel detail affects the backdrop.</p>
+      <p class="hint">H.264 video + AAC audio. Files stay on your device. The full scene renders at the selected video resolution.</p>
       <progress id="videoExportProgress" value="0" max="1" aria-label="Video export progress" hidden></progress>
       <p id="videoExportStatus" role="status" aria-live="polite">Load a song to export it.</p>
       <div class="videoExportActions"><button id="videoExportStart" type="button" class="ghostbtn">Render MP4</button><button id="videoExportCancel" type="button" class="ghostbtn" hidden>Cancel export</button><a id="videoExportDownload" class="ghostbtn" hidden>Save MP4</a></div>
@@ -265,12 +265,8 @@
         </details>
         <button id="displaySettingsBtn" class="ghostbtn" type="button" title="Settings: display, backdrop, performance and playback">Settings</button>
         <button id="videoExportBtn" class="ghostbtn" type="button" title="Render the complete song as an MP4 with music">Export</button>
-        <div id="detailControls" class="detailControls" role="group" aria-label="Pixel detail">
-          <span id="detailLevel" class="detailLevel" aria-live="polite">Classic</span>
-        </div>
         <button id="snapshotBtn" class="ghostbtn iconbtn" type="button"
-          title="Save this moment as full-quality PNGs, one at each of the 5 pixel detail levels"
-          aria-label="Save snapshots at every detail level">&#128247;</button>
+          title="Save the current frame as a PNG" aria-label="Save the current frame as a PNG">&#128247;</button>
         <div id="trackTransport" class="trackTransport" role="group" aria-label="Track playback">
           <button id="previousTrackBtn" class="ghostbtn iconbtn" type="button" title="Previous track (or restart)" aria-label="Previous track" disabled>&#9198;</button>
           <button id="pauseBtn" class="ghostbtn iconbtn" type="button" title="Pause">&#9208;</button>

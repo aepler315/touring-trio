@@ -3,13 +3,11 @@ import { drawTouringSnowfall } from './TouringSnowfall.js';
 import {
   paintValleyBankDetail, paintValleyCreek, paintValleyRock, paintValleyTrees, paintValleyVessel, valleyCreekFlare,
 } from './TouringValleyForeground.js';
-import { LerpCache } from '../utils/color.js';
+import { strokeTouringWire, TOURING_WIRE_HUE } from './TouringWireframe.js';
 
-// Pixel scenery and physical bodies deliberately have different resolutions.
-// Paint directly into the final fit: no extra full-frame buffer or GPU scene.
+// Paint physical support directly into the final fit.
 export const TOURING_SUPPORT_FRAC = .84;
 const TREAD_DEPTH = .23, BEVEL_DEPTH = .42;
-const trailColors = new LerpCache(24);
 
 export function drawTouringForeground(ctx, fit, sim, cast, particleMul = 1, presentation = null) {
   if (!sim?.touringTrio || !sim.trio) return false;
@@ -19,7 +17,8 @@ export function drawTouringForeground(ctx, fit, sim, cast, particleMul = 1, pres
   const offset = h * TOURING_SUPPORT_FRAC - baseGroundY;
   const worldX = Number.isFinite(presentation?.worldX) ? presentation.worldX
     : sim.trio.worldX ?? sim.lerpState?.(1).worldX ?? 0;
-  if (sim.biomes) {
+  const hue = sim.biomes?.touringWireHue;
+  if (sim.biomes && sim.biomes.touringWaterDraw?.mode !== 'wireframe') {
     const range = sim.biomes.touringRangeDraw;
     const sky = sim.biomes.rangeSkyLayer;
     sim.biomes.touringWaterDraw = drawTouringWaterReflection(ctx, fit, {
@@ -37,14 +36,12 @@ export function drawTouringForeground(ctx, fit, sim, cast, particleMul = 1, pres
     // Snowfall: pure heard-time layers in stage space. The far layer falls
     // after the reflection (never mirrored), the near layer over the cast.
     const snow = { timeMs: sim.heardTimeMs ?? sim.timeMs ?? 0, worldX, seed: sim.songSeed ?? 0,
-      quality: sim.perf?.level ?? 0, particleMul, night01: sim.biomes?._night01 ?? 0 };
+      quality: sim.perf?.level ?? 0, particleMul, night01: sim.biomes?._night01 ?? 0, hue };
     const farSnow = drawTouringSnowfall(ctx, { width: w, height: h }, 'far', snow);
-    // The cast's ink outlines provide separation. Do not darken the entire
-    // alpine sky and lake to make self-lit foreground instruments readable.
     ctx.setTransform(sx, 0, 0, sy, fit.x, fit.y + offset * sy);
     const bottom = h - offset;
     if (!paintValleyBank(ctx, sim, w, bottom, worldX, snow.timeMs)) paintTrail(ctx, sim, w, bottom, worldX);
-    cast.draw(ctx, sim, particleMul, { worldX });
+    cast.draw(ctx, sim, particleMul, { worldX, hue });
     // Still under the cast transform (callers read it back); undo its offset.
     const nearSnow = drawTouringSnowfall(ctx, { width: w, height: h }, 'near', { ...snow, offsetY: -offset });
     if (sim.biomes) sim.biomes.touringSnowDraw = { far: farSnow.flakes, near: nearSnow.flakes };
@@ -89,7 +86,7 @@ function paintValleyBank(ctx, sim, w, bottom, worldX, timeMs) {
   const vessel = sim.trio.valleyCrossing?.(worldX, timeMs);
   const toScreen = x => x - toWorld;
   const surface = x => groundAt(sim.trio, x, worldX);
-  const bankColor = (day, dark) => trailColors.get(day, dark, sim.biomes?._night01 ?? 0);
+  const hue = sim.biomes?.touringWireHue ?? TOURING_WIRE_HUE;
   const quality = sim.perf?.level ?? 0;
   const left = -margin, right = w + margin;
   const mouths = creeks.map(creek => {
@@ -98,11 +95,11 @@ function paintValleyBank(ctx, sim, w, bottom, worldX, timeMs) {
   });
   for (const { start, end, flare } of mouths) {
     paintValleyCreek(ctx, {
-      start, end, bottom, startY: surface(start), endY: surface(end), flare, timeMs, quality, color: bankColor,
+      start, end, bottom, startY: surface(start), endY: surface(end), flare, timeMs, quality, hue,
     });
   }
   // The bank can occlude the hull and its wake when a vessel pulls up to it.
-  if (vessel) paintValleyVessel(ctx, vessel, bankColor);
+  if (vessel) paintValleyVessel(ctx, vessel, hue);
   let dryFrom = left, leftFlare = 0;
   for (const { start, end, flare } of mouths) {
     if (start > dryFrom) {
@@ -115,11 +112,11 @@ function paintValleyBank(ctx, sim, w, bottom, worldX, timeMs) {
     paintTrail(ctx, sim, w, bottom, worldX, { left: dryFrom, right, leftFlare, rightFlare: 0 });
   }
   for (const ridge of ridges) {
-    paintValleyTrees(ctx, ridge, { w, surface, toScreen, quality, color: bankColor });
+    paintValleyTrees(ctx, ridge, { w, surface, toScreen, quality, hue });
     for (const rock of ridge.obstacles ?? []) {
       const x = toScreen(rock.x), radius = rock.width / 2;
       if (x + radius < 0 || x - radius > w) continue;
-      paintValleyRock(ctx, touringStageContour(sim.trio, x - radius, x + radius, worldX), rock.height, bankColor);
+      paintValleyRock(ctx, touringStageContour(sim.trio, x - radius, x + radius, worldX), rock.height, hue);
     }
   }
   return true;
@@ -134,8 +131,7 @@ function paintTrail(ctx, sim, w, bottom, worldX, bank = null) {
   const contour = touringStageContour(sim.trio, left, right, worldX);
   const depthY = (y, depth) => y + (bottom - y) * depth;
   const depthX = (x, depth) => x + (x === left ? bank?.leftFlare ?? 0 : x === right ? -(bank?.rightFlare ?? 0) : 0) * depth;
-  const night = sim.biomes?._night01 ?? 0;
-  const color = (day, dark) => trailColors.get(day, dark, night);
+  const hue = sim.biomes?.touringWireHue ?? TOURING_WIRE_HUE;
   const detailed = (sim.perf?.level ?? 0) < 4;
   const trace = (depth = 0) => {
     for (let i = 0; i < contour.length; i++) {
@@ -143,53 +139,44 @@ function paintTrail(ctx, sim, w, bottom, worldX, bank = null) {
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
   };
-  const fillBand = (from, to, style) => {
-    ctx.beginPath();
-    trace(from);
-    for (let i = contour.length - 1; i >= 0; i--) {
-      const p = contour[i];
-      ctx.lineTo(depthX(p.x, to), depthY(p.y, to));
-    }
-    ctx.closePath();
-    ctx.fillStyle = style;
-    ctx.fill();
-  };
-
-  // The far edge of the tread is the physical support on which the cast is
-  // projected. The tread and cut rock face both extend toward the viewer.
+  // Mask the water and hull with the dry bank's face before drawing its mesh.
   ctx.beginPath(); trace();
   ctx.lineTo(depthX(right, 1), bottom); ctx.lineTo(depthX(left, 1), bottom); ctx.closePath();
-  const body = ctx.createLinearGradient(0, bottom - 160, 0, bottom);
-  body.addColorStop(0, bank ? color('#43554a', '#293c42') : color('#34474e', '#27394a'));
-  body.addColorStop(1, bank ? color('#1c2830', '#101923') : color('#111c27', '#0c1521'));
-  ctx.fillStyle = body; ctx.fill();
+  ctx.fillStyle = `hsl(${hue} 54% 7%)`; ctx.fill();
   ctx.save();
   try {
     ctx.clip();
-    fillBand(0, TREAD_DEPTH, bank ? color('#7b8465', '#44574b') : color('#6c776e', '#435660'));
-    fillBand(TREAD_DEPTH, BEVEL_DEPTH, bank ? color('#4c594d', '#2d403f') : color('#3c4d4d', '#293c46'));
-
-    // The lower wirework and the slate joints share the travelling grid.
-    // Indexing joints in world space keeps the stagger stable at a phase wrap.
+    // The columns and their braces stay registered to the travelling grid.
     ctx.beginPath();
-    for (const depth of detailed ? [BEVEL_DEPTH, .64, .84] : [BEVEL_DEPTH, .72]) trace(depth);
+    const rows = detailed ? [BEVEL_DEPTH, .64, .84, 1] : [BEVEL_DEPTH, .72, 1];
+    for (const depth of rows.slice(0, -1)) trace(depth);
     const meshIndex = Math.max(0, Math.ceil((left - meshStart) / step));
     const firstCol = meshStart + meshIndex * step;
-    for (let x = firstCol; x <= right; x += step) {
-      ctx.moveTo(x, depthY(surface(x), BEVEL_DEPTH)); ctx.lineTo(x, bottom);
+    let column = Math.floor(worldX / step) - 1 + meshIndex;
+    for (let x = firstCol; x <= right; x += step, column++) {
+      const y = surface(x);
+      ctx.moveTo(x, depthY(y, BEVEL_DEPTH)); ctx.lineTo(x, bottom);
+      if (x + step > right) continue;
+      const nextY = surface(x + step);
+      for (let i = 0; i < rows.length - 1; i++) {
+        const flip = (column + i) % 2 !== 0;
+        ctx.moveTo(x, depthY(y, rows[i + Number(flip)]));
+        ctx.lineTo(x + step, depthY(nextY, rows[i + Number(!flip)]));
+      }
     }
-    ctx.strokeStyle = 'rgba(117,192,207,.14)'; ctx.lineWidth = .75; ctx.stroke();
+    strokeTouringWire(ctx, hue, { width: .8, alpha: .45, light: 61, glow: .45 });
 
     const stride = detailed ? 2 : 4;
     let tile = Math.floor(worldX / step) - 1 + meshIndex;
-    ctx.beginPath(); trace(TREAD_DEPTH);
+    ctx.beginPath(); trace(TREAD_DEPTH); trace(BEVEL_DEPTH);
     for (let x = firstCol; x <= right; x += step, tile++) {
       if (tile % stride !== 0) continue;
       const toeX = x + 12;
       ctx.moveTo(x, depthY(surface(x), .035));
       ctx.lineTo(toeX, depthY(surface(toeX), TREAD_DEPTH));
+      ctx.lineTo(x, depthY(surface(x), BEVEL_DEPTH));
     }
-    ctx.strokeStyle = 'rgba(205,222,194,.25)'; ctx.lineWidth = 1; ctx.stroke();
+    strokeTouringWire(ctx, hue, { width: 1, alpha: .62, light: 73, glow: .65 });
   } finally { ctx.restore(); }
 
   // Keep the fine contact line on the dry bank and exposed bank faces.
@@ -200,6 +187,6 @@ function paintTrail(ctx, sim, w, bottom, worldX, bank = null) {
   if (bank?.rightFlare) {
     ctx.moveTo(right, contour.at(-1).y); ctx.lineTo(depthX(right, 1), bottom);
   }
-  ctx.strokeStyle = 'rgba(150,231,242,.7)'; ctx.lineWidth = 1.15; ctx.stroke();
-  if (bank) paintValleyBankDetail(ctx, { left, right, worldOffset: worldX - sim.trio.originX, surface, color, detailed });
+  strokeTouringWire(ctx, hue, { width: 1.5, alpha: .95, light: 82, glow: 1.2 });
+  if (bank) paintValleyBankDetail(ctx, { left, right, worldOffset: worldX - sim.trio.originX, surface, hue, detailed });
 }
