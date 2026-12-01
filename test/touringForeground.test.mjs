@@ -24,7 +24,7 @@ test('foreground draws cast in output pixels with the same physical support tran
   } };
   assert.equal(drawTouringForeground(ctx, { x: 0, y: 0, width: 1920, height: 1080 }, sim, cast, .5), true);
   assert.equal(count, 1);
-  assert.ok(calls.filter(c => c[0] === 'lineTo').length < 600, 'bounded batched mesh');
+  assert.ok(calls.filter(c => c[0] === 'lineTo').length < 100, 'the sparse bank mesh stays below the cast');
   assert.equal(calls.filter(c => c[0] === 'drawImage').length, 0, 'no pixelated cast intermediate');
 });
 

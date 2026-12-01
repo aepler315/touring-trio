@@ -68,6 +68,10 @@ test('the raft and houseboat mesh share the exact rider deck and only the houseb
     && path[1]?.x === 521 && path[1]?.y === 634;
   for (const { strokes, calls } of [raft, houseboat]) {
     assert.ok(strokes.some(({ path }) => deck(path)), 'the deck reaches the rider support');
+    assert.ok(strokes.filter(({ path }) => deck(path)).every(({ path }) => path.length <= 9),
+      'the vessel reads as a simple hull and cabin silhouette');
+    assert.equal(calls.filter(([method]) => method === 'quadraticCurveTo').length, 1,
+      'one wake marks the crossing');
     assert.ok(calls.some(([method, x, y]) => method === 'translate' && x === 457 && y === 646),
       'the vessel reflects around its local water line');
     assert.equal(calls.find(([name]) => name === 'cast')?.[1], strokes.length, 'the cast draws over the vessel');

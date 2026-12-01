@@ -72,3 +72,18 @@ export function paintTouringRidgeMesh(ctx, points, hue, {
   ctx.beginPath(); trace(ctx, points, 1, 0);
   strokeTouringWire(ctx, hue, { width: .95, alpha, light: 73, glow });
 }
+
+export function paintTouringRidgePleats(ctx, { crest, pleats }, hue, { alpha, reflected = false }) {
+  ctx.beginPath();
+  for (let row = reflected ? 2 : 1; row < pleats[0].length; row++) {
+    ctx.moveTo(pleats[0][row].x, pleats[0][row].y);
+    for (let i = 1; i < pleats.length; i++) ctx.lineTo(pleats[i][row].x, pleats[i][row].y);
+  }
+  for (const rib of pleats) {
+    ctx.moveTo(rib[0].x, rib[0].y);
+    for (let i = 1; i < rib.length; i++) ctx.lineTo(rib[i].x, rib[i].y);
+  }
+  strokeTouringWire(ctx, hue, { width: .82, alpha: alpha * .70, light: 62, glow: 0 });
+  ctx.beginPath(); trace(ctx, crest, 1, 0);
+  strokeTouringWire(ctx, hue, { width: 1.14, alpha, light: 73, glow: reflected ? 0 : .92 });
+}

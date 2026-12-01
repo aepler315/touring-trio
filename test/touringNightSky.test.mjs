@@ -4,6 +4,8 @@ import { BiomeManager } from '../src/world/BiomeManager.js';
 import { Simulation } from '../src/sim/Simulation.js';
 import { Conductor } from '../src/core/Conductor.js';
 import { ParamBus } from '../src/core/ParamBus.js';
+import { drawTouringScenery } from '../src/render/TouringScenery.js';
+import { createTouringStarAtlas } from '../src/world/TouringStarAtlas.js';
 
 test('Touring owns one dense catalogue without constructing duplicate legacy astronomy', () => {
   const conductor = new Conductor();
@@ -58,4 +60,30 @@ test('natural alpine sky retains the seeded atlas and messages without duplicate
   calls.length = 0;
   manager._drawSky(ctx, canvas, profile, profile, 0, .6, { astronomical: false });
   assert.equal(calls.filter(Array.isArray).length, 0);
+});
+
+test('the wireframe star field stays behind the scenery across the full stage', () => {
+  const stage = { width: 1280, height: 720 };
+  const manager = { touringStars: createTouringStarAtlas(315), durationMs: 60000 };
+  const draw = (quality, worldX) => {
+    const stars = [], order = [];
+    const ctx = new Proxy({
+      createLinearGradient: () => ({ addColorStop() {} }),
+      arc(x, y, radius) { if (radius < 2) { stars.push([x, y]); order.push('star'); } },
+      stroke() { order.push('scenery'); },
+    }, { get: (object, key) => key in object ? object[key] : () => {} });
+    manager.drawDeepSky = (_ctx, _voyage, _stage, { layer }) => order.push(layer);
+    drawTouringScenery(ctx, stage, { biomes: manager, heardTimeMs: 15000, perf: { level: quality } }, worldX, stage);
+    assert.ok(order.indexOf('atlas') > order.lastIndexOf('star'));
+    assert.ok(order.indexOf('scenery') > order.indexOf('atlas'));
+    assert.ok(order.indexOf('effects') > order.lastIndexOf('scenery'));
+    return stars;
+  };
+  const full = draw(0, 0), reduced = draw(6, 0);
+  for (const stars of [full, reduced]) {
+    const coverage = new Uint16Array(16);
+    for (const [x, y] of stars) coverage[Math.floor(4 * y / stage.height) * 4 + Math.floor(4 * x / stage.width)]++;
+    assert.ok(coverage.every(count => count >= 8), `stars cover every stage tile: ${coverage}`);
+  }
+  assert.deepEqual(draw(0, 5000), full);
 });

@@ -1,9 +1,9 @@
 import { touringCameraAt } from '../world/TouringScene.js';
 import { touringValleyGeometry } from '../world/TouringValleyBackdrop.js';
-import { touringDancingRidgeGeometry } from '../world/TouringDancingRidge.js';
+import { touringDancingRidgeWireframe } from '../world/TouringDancingRidge.js';
 import { DANCE_LAYERS, ridgeKickEnv } from '../world/MountainChoreo.js';
 import { touringStarFlux } from '../world/TouringStarAtlas.js';
-import { paintTouringRidgeMesh, songprintWireHue, strokeTouringWire } from './TouringWireframe.js';
+import { paintTouringRidgeMesh, paintTouringRidgePleats, songprintWireHue, strokeTouringWire } from './TouringWireframe.js';
 
 function proceduralHorizons({ width, height }, waterY, worldX, seed) {
   const near = [], far = [], foothills = [], shoreline = [];
@@ -32,7 +32,7 @@ function paintStars(ctx, stage, atlas, hue, timeMs, quality) {
   for (const [from, to, radius, opacity] of [[32, limit, .61, .35], [0, 32, 1.18, .71]]) {
     ctx.beginPath();
     for (let i = from; i < to; i++) {
-      const star = atlas.stars[i], x = star.x * width, y = star.y * height * .55;
+      const star = atlas.stars[i], x = star.x * width, y = star.y * height;
       const r = radius * (star.extinction + .16 * touringStarFlux(star, timeMs));
       ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, Math.PI * 2);
     }
@@ -63,8 +63,8 @@ function paintWater(ctx, stage, waterY, hue, timeMs, quality, paintMirror, shore
   const { width, height } = stage;
   const depth = height - waterY;
   const surface = ctx.createLinearGradient(0, waterY, 0, height);
-  surface.addColorStop(0, `hsl(${hue + 8} 49% 8%)`);
-  surface.addColorStop(1, `hsl(${hue + 8} 58% 4%)`);
+  surface.addColorStop(0, `hsl(${hue + 8} 49% 8% / .70)`);
+  surface.addColorStop(1, `hsl(${hue + 8} 58% 4% / .52)`);
   ctx.save();
   try {
     ctx.beginPath(); ctx.moveTo(0, shoreline[0].y);
@@ -117,50 +117,47 @@ export function drawTouringScenery(ctx, stage, sim, worldX, output) {
   const envelope = manager._ridgeEnvelope?.();
   const kick = ridgeKickEnv(timeMs - (manager._danceKickMs ?? -Infinity) - DANCE_LAYERS.L2.delaySec * 1000)
     * (manager._danceKickAmp ?? 0) * (envelope?.kickMul ?? 1);
-  const ribbon = touringDancingRidgeGeometry(stage, { timeMs, worldX, kick, seed: sim.songSeed, sky: true,
+  const ridge = touringDancingRidgeWireframe(stage, { timeMs, worldX, kick, seed: sim.songSeed, quality,
     groove: envelope?.groove ?? manager._danceGroove, sustain: envelope?.sustain ?? manager._danceSustain,
-    bands: manager._eqSmoothed }).pts;
-  const ridge = ribbon.map((p, i) => {
-    const u = i / (ribbon.length - 1);
-    const taper = Math.sin(Math.PI * u) ** .65;
-    const base = height * (.218 + .037 * taper) + (p.shoreY - height * .255) * taper;
-    return { x: width * .09 + p.x * .82, y: base - (p.shoreY - p.y) * taper, shoreY: base };
-  });
+    bands: manager._eqSmoothed });
   const bank = points => points.map((p, i) => ({ ...p, shoreY: shoreline[i].y }));
   const meshes = [
     { points: bank(far), alpha: .49, divisions: 45, rows: 5, lightness: 9.3 },
     { points: bank(near), alpha: .73, divisions: 34, rows: 4, lightness: 7.7 },
     { points: bank(foothills), alpha: .50, divisions: 29, rows: 2, lightness: 6.4 },
-    { points: ridge, alpha: .57 + .28 * kick, divisions: 50, rows: 3, lightness: null },
   ];
   const paintMeshes = (strength, reflected = false) => {
     for (const [i, mesh] of meshes.entries()) {
-      const fill = reflected || mesh.lightness === null ? null : `hsl(${hue + 8} 46% ${mesh.lightness}%)`;
-      paintTouringRidgeMesh(ctx, mesh.points, hue + (i === 0 ? 11 : i === 3 ? -8 : 0), {
+      const fill = reflected ? null : `hsl(${hue + 8} 46% ${mesh.lightness}% / .81)`;
+      paintTouringRidgeMesh(ctx, mesh.points, hue + (i === 0 ? 11 : 0), {
         alpha: mesh.alpha * strength, divisions: mesh.divisions / (quality >= 4 || reflected ? 1.6 : 1),
         rows: reflected ? 2 : mesh.rows, glow: reflected ? 0 : .92, fill,
       });
     }
+    paintTouringRidgePleats(ctx, ridge, hue - 8, { alpha: (.57 + .28 * kick) * strength, reflected });
   };
 
   ctx.save();
   try {
-    const sky = ctx.createLinearGradient(0, 0, 0, waterY);
+    const horizon = waterY / height;
+    const sky = ctx.createLinearGradient(0, 0, 0, height);
     sky.addColorStop(0, `hsl(${hue + 10} 57% 4%)`);
-    sky.addColorStop(.62, `hsl(${hue + 7} 55% 8%)`);
-    sky.addColorStop(1, `hsl(${hue} 61% 14%)`);
+    sky.addColorStop(.62 * horizon, `hsl(${hue + 7} 55% 8%)`);
+    sky.addColorStop(horizon, `hsl(${hue} 61% 14%)`);
+    sky.addColorStop(1, `hsl(${hue + 8} 61% 3%)`);
     ctx.fillStyle = sky; ctx.fillRect(0, 0, width, height);
     manager.touringStarDraw = paintStars(ctx, stage, manager.touringStars, hue, timeMs, quality);
     manager.touringMessageDraw = manager.touringSkyMessages?.draw(ctx, stage, { timeMs, hue, opacity: .62,
       melody: manager._eqSmoothed?.[4] ?? 0 });
+    manager._touringSkyDraw = null;
+    manager.drawDeepSky?.(ctx, manager.skyVoyage, stage, { hue, timeMs, layer: 'atlas' });
     paintCelestial(ctx, stage, hue, kick);
     paintMeshes(1);
     manager.touringWaterDraw = paintWater(ctx, stage, waterY, hue, timeMs, quality, () => {
       paintMeshes(.33, true);
       paintCelestial(ctx, stage, hue, kick, .26);
     }, shoreline);
-    manager._touringSkyDraw = null;
-    manager.drawDeepSky?.(ctx, manager.skyVoyage, stage, { hue, timeMs });
+    manager.drawDeepSky?.(ctx, manager.skyVoyage, stage, { hue, timeMs, layer: 'effects' });
   } finally { ctx.restore(); }
 
   manager.touringRangeDraw = valley ? { id: valley.id, timeMs, waterY, shoreline, viewport: stage,
@@ -169,6 +166,6 @@ export function drawTouringScenery(ctx, stage, sim, worldX, output) {
     endM: (geometry.end - valley.panStart01) * valley.routeLengthM / (valley.panEnd01 - valley.panStart01),
     reliefPx: geometry.reliefPx, growth01: 1, samples: near.length, farSamples: far.length,
     visibleFarSamples: geometry.visibleFarSamples, resolution: 'output' } : null;
-  manager.touringDancingDraw = { drawn: true, samples: ridge.length, timeMs, placement: 'sky',
+  manager.touringDancingDraw = { drawn: true, samples: ridge.crest.length, timeMs, placement: 'sky',
     resolution: 'output', outputWidth: output.width, outputHeight: output.height, extraCanvasBytes: 0 };
 }

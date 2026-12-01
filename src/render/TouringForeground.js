@@ -1,13 +1,13 @@
 import { drawTouringWaterReflection } from './TouringWaterReflection.js';
 import { drawTouringSnowfall } from './TouringSnowfall.js';
 import {
-  paintValleyBankDetail, paintValleyCreek, paintValleyRock, paintValleyTrees, paintValleyVessel, valleyCreekFlare,
+  paintValleyCreek, paintValleyRock, paintValleyTrees, paintValleyVessel, valleyCreekFlare,
 } from './TouringValleyForeground.js';
 import { strokeTouringWire, TOURING_WIRE_HUE } from './TouringWireframe.js';
 
 // Paint physical support directly into the final fit.
 export const TOURING_SUPPORT_FRAC = .84;
-const TREAD_DEPTH = .23, BEVEL_DEPTH = .42;
+const TREAD_DEPTH = .23, FACE_DEPTH = .62;
 
 export function drawTouringForeground(ctx, fit, sim, cast, particleMul = 1, presentation = null) {
   if (!sim?.touringTrio || !sim.trio) return false;
@@ -123,16 +123,14 @@ function paintValleyBank(ctx, sim, w, bottom, worldX, timeMs) {
 }
 
 function paintTrail(ctx, sim, w, bottom, worldX, bank = null) {
-  const step = 48;
+  const step = 96;
   const phase = ((worldX % step) + step) % step;
   const surface = x => groundAt(sim.trio, x, worldX);
-  const meshStart = -step - phase;
-  const left = bank?.left ?? meshStart, right = bank?.right ?? w + step;
+  const left = bank?.left ?? -step, right = bank?.right ?? w + step;
   const contour = touringStageContour(sim.trio, left, right, worldX);
   const depthY = (y, depth) => y + (bottom - y) * depth;
   const depthX = (x, depth) => x + (x === left ? bank?.leftFlare ?? 0 : x === right ? -(bank?.rightFlare ?? 0) : 0) * depth;
   const hue = sim.biomes?.touringWireHue ?? TOURING_WIRE_HUE;
-  const detailed = (sim.perf?.level ?? 0) < 4;
   const trace = (depth = 0) => {
     for (let i = 0; i < contour.length; i++) {
       const p = contour[i], x = depthX(p.x, depth), y = depthY(p.y, depth);
@@ -146,37 +144,20 @@ function paintTrail(ctx, sim, w, bottom, worldX, bank = null) {
   ctx.save();
   try {
     ctx.clip();
-    // The columns and their braces stay registered to the travelling grid.
+    // Long contours and sparse sloping ribs follow the same bank as the tread.
+    // Keep the ribs in world space so they travel with the bank.
     ctx.beginPath();
-    const rows = detailed ? [BEVEL_DEPTH, .64, .84, 1] : [BEVEL_DEPTH, .72, 1];
-    for (const depth of rows.slice(0, -1)) trace(depth);
-    const meshIndex = Math.max(0, Math.ceil((left - meshStart) / step));
-    const firstCol = meshStart + meshIndex * step;
-    let column = Math.floor(worldX / step) - 1 + meshIndex;
-    for (let x = firstCol; x <= right; x += step, column++) {
-      const y = surface(x);
-      ctx.moveTo(x, depthY(y, BEVEL_DEPTH)); ctx.lineTo(x, bottom);
-      if (x + step > right) continue;
-      const nextY = surface(x + step);
-      for (let i = 0; i < rows.length - 1; i++) {
-        const flip = (column + i) % 2 !== 0;
-        ctx.moveTo(x, depthY(y, rows[i + Number(flip)]));
-        ctx.lineTo(x + step, depthY(nextY, rows[i + Number(!flip)]));
-      }
+    trace(FACE_DEPTH);
+    const firstRib = Math.ceil((left + phase) / step) * step - phase;
+    for (let x = firstRib; x <= right; x += step) {
+      ctx.moveTo(x, depthY(surface(x), TREAD_DEPTH));
+      ctx.lineTo(x + 15, depthY(surface(x + 15), FACE_DEPTH));
+      ctx.lineTo(x + 22, bottom);
     }
-    strokeTouringWire(ctx, hue, { width: .8, alpha: .45, light: 61, glow: .45 });
+    strokeTouringWire(ctx, hue, { width: .8, alpha: .28, light: 58, glow: .32 });
 
-    const stride = detailed ? 2 : 4;
-    let tile = Math.floor(worldX / step) - 1 + meshIndex;
-    ctx.beginPath(); trace(TREAD_DEPTH); trace(BEVEL_DEPTH);
-    for (let x = firstCol; x <= right; x += step, tile++) {
-      if (tile % stride !== 0) continue;
-      const toeX = x + 12;
-      ctx.moveTo(x, depthY(surface(x), .035));
-      ctx.lineTo(toeX, depthY(surface(toeX), TREAD_DEPTH));
-      ctx.lineTo(x, depthY(surface(x), BEVEL_DEPTH));
-    }
-    strokeTouringWire(ctx, hue, { width: 1, alpha: .62, light: 73, glow: .65 });
+    ctx.beginPath(); trace(TREAD_DEPTH);
+    strokeTouringWire(ctx, hue, { width: 1, alpha: .46, light: 70, glow: .5 });
   } finally { ctx.restore(); }
 
   // Keep the fine contact line on the dry bank and exposed bank faces.
@@ -187,6 +168,5 @@ function paintTrail(ctx, sim, w, bottom, worldX, bank = null) {
   if (bank?.rightFlare) {
     ctx.moveTo(right, contour.at(-1).y); ctx.lineTo(depthX(right, 1), bottom);
   }
-  strokeTouringWire(ctx, hue, { width: 1.5, alpha: .95, light: 82, glow: 1.2 });
-  if (bank) paintValleyBankDetail(ctx, { left, right, worldOffset: worldX - sim.trio.originX, surface, hue, detailed });
+  strokeTouringWire(ctx, hue, { width: 1.25, alpha: .85, light: 82, glow: 1 });
 }

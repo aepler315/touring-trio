@@ -70,6 +70,55 @@ export function touringDancingRidgeGeometry(viewport, {
   return { pts };
 }
 
+const PLEAT_ROWS = [
+  { depth: .30, bend: 1 },
+  { depth: .62, bend: -.8 },
+  { depth: 1, bend: .85 },
+];
+
+export function touringDancingRidgeWireframe(viewport, { quality = 0, ...music } = {}) {
+  const { pts: crest } = touringDancingRidgeGeometry(viewport, { ...music, sky: true });
+  const { width } = viewport;
+  const groove = clamp01(music.groove), kick = clamp01(music.kick), sustain = clamp01(music.sustain);
+  const motion = .40 + .34 * groove + .26 * kick;
+  const phase = (music.timeMs ?? 0) * .00185 + (music.worldX ?? 0) * .00072 + kick * .38;
+  const count = quality >= 4 ? 22 : 34;
+  const wave = Math.PI * 6;
+  const squeeze = .012 + .017 * groove + .009 * kick;
+  // The compression wave redistributes the hinge spacing. Both ends stay
+  // fixed while each stretch of bellows draws together or opens up.
+  const hinges = Array.from({ length: count + 1 }, (_, i) => {
+    if (i === 0 || i === count) return width * i / count;
+    const u = i / count;
+    return width * (u + squeeze * (Math.sin(wave * u - phase) + Math.sin(phase)));
+  });
+  const pleats = hinges.map((x, i) => {
+    const source = x / width * (crest.length - 1);
+    const index = Math.min(Math.floor(source), crest.length - 2);
+    const left = crest[index], right = crest[index + 1];
+    const mix = (x - left.x) / (right.x - left.x);
+    const y = left.y + (right.y - left.y) * mix;
+    const rise = left.shoreY + (right.shoreY - left.shoreY) * mix - y;
+    const slope = (right.y - left.y) / (right.x - left.x);
+    const gap = i > 0 && i < count ? Math.min(x - hinges[i - 1], hinges[i + 1] - x) : 0;
+    const opening = .5 + .5 * Math.cos(wave * i / count - phase);
+    const direction = i % 2 === 0 ? 1 : -1;
+    const rib = [{ x, y }];
+    for (const { depth, bend } of PLEAT_ROWS) {
+      const hinge = direction * bend * (1 - opening * .65);
+      // Rows lag the crest and alternate their bend to produce a hinged
+      // fold. Taller summits carry deeper folds and their slope tips them.
+      const swing = Math.sin(phase * 1.36 + i / count * 10.5 - depth * 1.5 + slope * 2.2) * motion;
+      rib.push({
+        x: x + gap * depth * (hinge * .34 + swing * .14),
+        y: y + rise * depth * (.92 + .18 * sustain + .24 * (1 - opening) + depth * (.31 * swing + .13 * hinge)),
+      });
+    }
+    return rib;
+  });
+  return { crest, pleats };
+}
+
 export function drawTouringDancingRidge(ctx, viewport, {
   baseColor = '#405766', airColor = '#718c9c', night01 = 0, sky = false, ...music
 } = {}) {

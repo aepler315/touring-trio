@@ -50,43 +50,26 @@ test('travelling across a 90px support boundary cannot jerk the entire foregroun
   assert.ok(maxWholeFloorStep < 1e-6, `fixed world terrain jumped ${maxWholeFloorStep}px as the anchor crossed a slice`);
 });
 
-test('48px lattice wrapping retains the same travelling world columns', () => {
-  const { trio, draw } = fixture();
-  const visibleColumns = worldX => {
+test('sloping bank ribs stay at their world positions when the lattice wraps', () => {
+  const { trio, ground, sim, draw } = fixture();
+  const visibleRibs = worldX => {
     trio.worldX = worldX;
-    const { strokes } = draw();
-    const columns = [];
-    for (const path of strokes) for (let i = 1; i < path.length; i++) {
-      const a = path[i - 1], b = path[i];
-      if (a[0] === 'M' && b[0] === 'L' && a[1] === b[1] && a[2] < H && b[2] === H) columns.push(a[1]);
+    const ribs = new Map();
+    for (const path of draw().strokes) for (let i = 2; i < path.length; i++) {
+      const [start, bend, end] = [path[i - 2], path[i - 1], path[i]];
+      if (start[0] !== 'M' || bend[0] !== 'L' || end[0] !== 'L' || end[2] !== H) continue;
+      const [, x, y] = start;
+      if (x < 20 || end[1] > W - 20) continue;
+      assert.ok(x < bend[1] && bend[1] < end[1]);
+      assert.ok(y > ground.heightAt(worldX + x - ORIGIN) && y < bend[2]);
+      ribs.set(Math.round(x + worldX), x);
     }
-    return columns;
-  };
-  const before = visibleColumns(47.99), after = visibleColumns(48.01);
-  for (let index = 2; index < 26; index++) {
-    const a = 48 * index - 47.99, b = 48 * index - 48.01;
-    assert.ok(before.some(x => Math.abs(x - a) < 1e-8), `missing column ${index} before wrap`);
-    assert.ok(after.some(x => Math.abs(x - b) < 1e-8), `missing column ${index} after wrap`);
-    assert.ok(Math.abs((b - a) + .02) < 1e-8);
-  }
-});
-
-test('slate joints stay at their world positions when the lattice wraps', () => {
-  const { trio, sim, draw } = fixture();
-  const visibleJoints = worldX => {
-    trio.worldX = worldX;
-    const joints = new Map();
-    for (const path of draw().strokes) for (let i = 1; i < path.length; i++) {
-      const a = path[i - 1], b = path[i];
-      if (a[0] === 'M' && b[0] === 'L' && a[1] > 16 && b[1] < W - 16
-        && b[1] - a[1] === 12 && b[2] > a[2]) joints.set(Math.round(a[1] + worldX), a[1]);
-    }
-    return joints;
+    return ribs;
   };
   for (const level of [0, 6]) {
     sim.perf.level = level;
-    const before = visibleJoints(191.99), after = visibleJoints(192.01);
-    assert.ok(before.size >= 5, 'the tread retains visible joints at both quality levels');
+    const before = visibleRibs(95.99), after = visibleRibs(96.01);
+    assert.ok(before.size >= 10, 'the bank retains visible ribs at both quality levels');
     assert.deepEqual([...after.keys()], [...before.keys()]);
     for (const [key, x] of before) assert.ok(Math.abs(after.get(key) - x + .02) < 1e-8);
   }

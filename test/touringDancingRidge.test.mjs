@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { touringDancingRidgeGeometry, drawTouringDancingRidge } from '../src/world/TouringDancingRidge.js';
+import { touringDancingRidgeGeometry, touringDancingRidgeWireframe, drawTouringDancingRidge } from '../src/world/TouringDancingRidge.js';
 import { OrbitalDebris } from '../src/sim/OrbitalDebris.js';
 
 const viewport = { width: 1280, height: 720 };
@@ -37,6 +37,25 @@ test('kick and groove deform the same local ridge while the shore remains fixed'
   assert.deepEqual(calm.pts.map(p => p.shoreY), driven.pts.map(p => p.shoreY));
   const displacements = calm.pts.map((p, i) => p.y - driven.pts[i].y);
   assert.ok(Math.max(...displacements) - Math.min(...displacements) > 12, 'the dance is visible at 720p');
+});
+
+test('the sky ridge pleats compress and flop below an edge-to-edge crest on heard time', () => {
+  const first = touringDancingRidgeWireframe(viewport, music);
+  const later = touringDancingRidgeWireframe(viewport, { ...music, timeMs: music.timeMs + 900 });
+  const calm = touringDancingRidgeWireframe(viewport, { ...music, groove: 0, kick: 0 });
+  for (const { crest, pleats } of [first, later, calm]) {
+    assert.deepEqual([crest[0].x, crest.at(-1).x], [0, viewport.width]);
+    assert.ok(crest[0].shoreY - crest[0].y >= 14 && crest.at(-1).shoreY - crest.at(-1).y >= 14);
+    assert.ok(pleats[0].every(p => p.x === 0) && pleats.at(-1).every(p => p.x === viewport.width));
+    for (const rib of pleats) {
+      assert.ok(rib.every((p, i) => i === 0 || p.y > rib[i - 1].y), 'each pleat hangs from the crest');
+    }
+    const widths = pleats.slice(1).map((rib, i) => rib[0].x - pleats[i][0].x);
+    assert.ok(Math.max(...widths) > Math.min(...widths) * 2 || pleats === calm.pleats);
+  }
+  assert.ok(first.pleats.slice(1, -1).some((rib, i) => Math.abs(rib[0].x - later.pleats[i + 1][0].x) > 12));
+  assert.ok(first.pleats.some(([a, b, c]) => (b.x - a.x) * (c.x - b.x) < 0), 'folds hinge back on themselves');
+  assert.deepEqual(touringDancingRidgeWireframe(viewport, music), first);
 });
 
 test('supporting ridge has its own shape instead of a reduced duplicate of the distant skyline', () => {
