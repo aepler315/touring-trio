@@ -30,6 +30,7 @@ async function checkSnapshot(browser, url, audio, { name, userAgent, viewport })
     page.on('pageerror', error => errors.push(error.message));
     page.on('download', download => downloads.push(download));
     await page.goto(`${url}/?lyrics=0&pixelGrid=classic&buildDetail=1&scaling=integer`);
+    await page.evaluate(() => window.__SMW.setFixtureLevel(0));
     await page.locator('#fileInput').setInputFiles(audio);
     await page.waitForFunction(() => {
       const s = window.__SMW;
