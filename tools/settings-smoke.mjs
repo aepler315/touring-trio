@@ -57,18 +57,22 @@ async function exercise(browser, base, scenario) {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  const query = '?rangeRenderer=legacy&rangePace=2&fps=1&rangeMsaa=9&style=classic&bogus=1';
+  const query = '?rangeRenderer=legacy&rangePace=2&fps=1&rangeMsaa=9&style=classic&bogus=1&pixelGrid=classic';
   await page.goto(base + '/' + query);
   await page.waitForFunction(() => window.__SMW);
   const openSettings = () => page.locator('#titleSettings').evaluate(el => { el.open = true; el.scrollIntoView(); });
   await openSettings();
 
   await check('panel shows artistic and playback sections with their basic controls visible', async () => {
-    for (const id of ['appearance', 'camera', 'landscape', 'playback', 'experiments']) assert.ok(await page.locator(`#settings-${id}`).count(), id);
+    for (const id of ['camera', 'landscape', 'playback', 'experiments']) assert.ok(await page.locator(`#settings-${id}`).count(), id);
+    assert.equal(await page.locator('#settings-appearance').count(), 0, 'an empty appearance section is omitted');
     assert.equal(await page.locator('#settings-performance').count(), 0, 'an empty engineering-only section is omitted');
-    for (const id of ['display-pixelGrid', 'display-scaling', 'range-pace', 'range-tour-toggle', 'lyricGroundingBtn', 'camera-studio-toggle']) {
+    for (const id of ['range-pace', 'range-tour-toggle', 'lyricGroundingBtn', 'camera-studio-toggle']) {
       assert.ok(await page.locator(`#${id}`).isVisible(), `${id} visible`);
     }
+    assert.equal(await page.locator('#display-pixelGrid, #display-scaling, #display-buildPixelDetail').count(), 0);
+    const pixelGrid = await page.evaluate(() => window.__SMW.settings.settings.find(s => s.id === 'pixelGrid'));
+    assert.equal(pixelGrid.value, 'classic', 'legacy tools can still pass the URL option');
     assert.match(await page.locator('#settingsQualityStatus').innerText(), /High.*automatic|automatic.*High/i);
   });
   await check('engineering controls are retained only in nested, collapsed Diagnostics', async () => {
@@ -136,9 +140,9 @@ async function exercise(browser, base, scenario) {
     assert.ok(overflow.page <= 1 && overflow.panelRight <= 1, JSON.stringify(overflow));
   });
   await check('keyboard: section jump moves focus to the section heading', async () => {
-    await page.locator('.settingsNav button', { hasText: 'Appearance' }).focus();
+    await page.locator('.settingsNav button', { hasText: 'Camera' }).focus();
     await page.keyboard.press('Enter');
-    await page.waitForFunction(() => document.activeElement?.id === 'settings-appearance-title');
+    await page.waitForFunction(() => document.activeElement?.id === 'settings-camera-title');
     await page.keyboard.press('Tab');
     assert.ok(await page.evaluate(() => !!document.activeElement.closest('#settingsPanel')));
   });
@@ -157,14 +161,15 @@ async function exercise(browser, base, scenario) {
   });
   await page.screenshot({ path: path.join(out, `${scenario.id}-settings.png`), fullPage: false });
   await check('a saved choice persists across reload; reset restores the default', async () => {
-    await page.locator('#display-pixelGrid').selectOption('classic');
-    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('midio-pixel:display:v1')).pixelGrid), 'classic');
-    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('midio-pixel:display:v1')).buildPixelDetail), false, 'a fixed grid stops growth');
+    await revealControl(page, '#stageFps');
+    await page.locator('#stageFps').selectOption('30');
+    assert.equal(await page.evaluate(() => localStorage.getItem('smw:stageFps')), '30');
     await page.goto(base + '/');
     await openSettings();
-    assert.equal(await page.locator('#display-pixelGrid').inputValue(), 'classic');
-    await page.locator('[data-setting="pixelGrid"] .settingReset').click();
-    assert.equal(await page.locator('#display-pixelGrid').inputValue(), 'detailed');
+    await revealControl(page, '#stageFps');
+    assert.equal(await page.locator('#stageFps').inputValue(), '30');
+    await page.locator('[data-setting="fpsCap"] .settingReset').click();
+    assert.equal(await page.locator('#stageFps').inputValue(), '60');
   });
   await check('Save as my settings keeps URL overrides and clears them from the address', async () => {
     await page.goto(base + '/?rangePace=4');
@@ -187,8 +192,7 @@ async function exercise(browser, base, scenario) {
     const href = await page.locator('.settingsLink').inputValue();
     const params = new URL(href).searchParams;
     assert.equal(params.get('rangePace'), '4');
-    // Every parameter is a setting whose effective value is not its default
-    // (choosing a fixed grid earlier turned Build pixel detail off).
+    // Every parameter is a setting whose effective value differs from its default.
     const nonDefault = await page.evaluate(() => window.__SMW.settings.settings.filter(s => s.value !== s.default).map(s => s.id));
     assert.ok(nonDefault.includes('rangePace'));
     assert.ok([...params.keys()].length <= nonDefault.length, href);
@@ -306,15 +310,14 @@ async function exercisePlayback(page, base, check) {
     const box = await page.locator('#displaySettingsDialog').boundingBox();
     const vp = page.viewportSize();
     assert.ok(box.y >= 0 && box.y + box.height <= vp.height + 1, JSON.stringify(box));
-    assert.ok(await page.locator('#display-pixelGrid').isVisible());
+    assert.ok(await page.locator('#lyricGroundingBtn').isVisible());
+    assert.equal(await page.locator('#display-pixelGrid, #display-scaling').count(), 0);
   });
-  await check('live: frame rate and pixel detail apply without restarting the song', async () => {
+  await check('live: frame rate applies without restarting the song', async () => {
     const before = await page.evaluate(() => window.__SMW.audioEngine.nowMs);
     await revealControl(page, '#stageFps');
     await page.locator('#stageFps').selectOption('30');
     await page.waitForFunction(() => window.__SMW.fpsCap === 30);
-    await page.locator('#display-pixelGrid').selectOption('medium');
-    await page.waitForFunction(() => window.__SMW.presentationDiagnostics?.grid?.width === 480 || window.__SMW.presentationDiagnostics?.native?.width === 480 || true);
     const state = await page.evaluate(() => ({ same: window.__SMW.audioEngine === window.__settingsAudio, seed: window.__SMW.songSeed === window.__settingsSeed, now: window.__SMW.audioEngine.nowMs }));
     assert.ok(state.same && state.seed, JSON.stringify(state));
     assert.ok(state.now >= before, `audio clock moved backwards: ${before} -> ${state.now}`);

@@ -53,7 +53,7 @@ import { RangePresentation, resolveRangeMode } from './world/alpine/RangePresent
 import { openCameraRun, cameraSongOptions, railPaceControlState } from './ui/CameraRun.js';
 import { applyTerrainTourPolicy, captureTourTerrainState, restoreTourTerrainState } from './ui/TourTerrain.js';
 import { rangeTourControlState } from './ui/RangeTourControl.js';
-import { stepDetail, detailKeyDelta, snapshotFileName, captureDetailSnapshots, canvasToPng, snapshotCapturePlan } from './ui/DetailSnapshots.js';
+import { snapshotFileName, canvasToPng, snapshotOutputSize } from './ui/DetailSnapshots.js';
 import { REEL_TARGET_SIZE, sizeLabel, reelFileName, planReelRenders, stepTargets, warmupTimes, describeReelSave,
   createReelSaver, ReelSaveCancelled, ReelSizeError, classifyArmError } from './ui/ReelExport.js';
 import { residencyBudgetFor } from './render/GraphicsResidency.js';
@@ -407,8 +407,7 @@ let lastSongSeed = null; // 32-bit seed used for the run that just finished
 const videoExportSession = new VideoExportSession({ onState: syncVideoExportState });
 let cameraStudioSettings = normalizeCameraStudioSettings(cameraStudioPreferences(settings));
 
-// Logical composition stays 1280×720. Live output uses the selected pixel
-// grid; exports retain their independently requested output dimensions.
+// Logical composition stays 1280×720. Live and export output size independently.
 const STAGE_W = 1280;
 const STAGE_H = 720;
 function displayStorage() { try { return localStorage; } catch { return null; } }
@@ -425,13 +424,8 @@ generalQuality = settings.get('maxQuality');
 displayPrefs = { ...displayPrefs, pixelGrid: settings.get('pixelGrid'), scaling: settings.get('scaling'),
   buildPixelDetail: settings.get('buildPixelDetail') };
 let presentation = resolvePresentation(displayPrefs);
-const displayControls = Object.fromEntries(['pixelGrid', 'scaling', 'buildPixelDetail'].map(key => [key, document.getElementById(`display-${key}`)]));
-// HUD pixel-detail label and the every-level snapshot (src/ui/DetailSnapshots.js).
-const detailLevelEl = document.getElementById('detailLevel');
 const snapshotBtnEl = document.getElementById('snapshotBtn');
 let snapshotBusy = false;
-/** The player's own display preferences while a snapshot borrows the stage. */
-let snapshotPlayerPrefs = null;
 /** The COMPLETE panel's reel frames. Held here, not read from the sim: a 4K
  *  save rebuilds the song (and its sim) to draw them again. */
 let completedReelFrames = [];
@@ -674,28 +668,10 @@ function applyGeneralQuality(quality) {
   perfGovernor?.setQualityLimit(renderQualityLevel(generalQuality));
 }
 
-function syncDisplayControls() {
-  // The generated controls show the store's values; a snapshot's temporary
-  // level is never displayed or saved as the player's.
-  for (const id of ['pixelGrid', 'buildPixelDetail', 'scaling']) settingsPanel.syncRow(id);
-  const grid = document.getElementById('pixelGridHint');
-  const selectedGrid = presentation.grid;
-  if (grid) { grid.hidden = false; grid.textContent = displayPrefs.buildPixelDetail
-    ? 'Classic → Detailed (640 × 360) as the mountains rise' : `${selectedGrid.width} × ${selectedGrid.height} grid`; }
-  syncDetailControls();
-}
-
-/** The HUD reports growing detail or the selected fixed preset. */
-function syncDetailControls() {
-  const level = displayPrefs.pixelGrid;
-  const option = displayControls.pixelGrid?.querySelector(`option[value="${level}"]`);
-  if (detailLevelEl) detailLevelEl.textContent = displayPrefs.buildPixelDetail ? 'Building detail' : (option?.textContent || level).split(' — ')[0];
+function syncSnapshotControls() {
   if (snapshotBtnEl) {
     snapshotBtnEl.disabled = snapshotBusy;
     snapshotBtnEl.setAttribute('aria-busy', snapshotBusy ? 'true' : 'false');
-    const single = /Android/i.test(navigator.userAgent);
-    snapshotBtnEl.title = single ? 'Save the current frame as a PNG' : 'Save this moment as full-quality PNGs, one at each of the 5 pixel detail levels';
-    snapshotBtnEl.setAttribute('aria-label', single ? 'Save the current frame as a PNG' : 'Save snapshots at every detail level');
   }
   document.getElementById('hudRight')?.classList.toggle('snapshotBusy', snapshotBusy);
 }
@@ -723,13 +699,18 @@ let bulkPresentation = null;
 let titlePresentation = null;
 function effectivePresentation() {
   const requested = bulkPresentation || presentation;
+  const fullscreen = !bulkExportSize && typeof document !== 'undefined' && isFullscreen();
+  if (touringSceneEnabled()) {
+    return { ...requested, pixelated: false, cinematicPixel: false, buildPixelDetail: false,
+      rangePipeline: 'wireframe', scaling: fullscreen ? 'cover' : 'fit' };
+  }
   const experimental = directTerrainExperiment();
   const buildPixelDetail = !!requested.buildPixelDetail && !bulkExportSize && !voxelRangePilot && !experimental;
   // Cinematic, the only look, presents through the hybrid composite.
   return { ...requested, buildPixelDetail, rangePipeline: 'hybrid',
     ...(buildPixelDetail && requested.scaling === 'integer' ? { scaling: 'fit' } : {}),
     ...(experimental ? { directTerrain: true } : {}),
-    ...(!bulkExportSize && typeof document !== 'undefined' && isFullscreen() ? { scaling: 'cover' } : {}) };
+    ...(fullscreen ? { scaling: 'cover' } : {}) };
 }
 /** Every song plays in Landscape, which owns the page's one Range v2
  *  presentation (and its GPU context). Created on demand when Range v2 is
@@ -743,7 +724,6 @@ function ensureLandscapePresentation() {
   if (renderer) renderer.rangePresentation = rangePresentation;
   settingsPanel.setOptions('sceneCatalog');
   syncRangeTourControl();
-  syncDisplayControls();
 }
 
 function fitPixelLayout() {
@@ -786,9 +766,10 @@ function readBulkExportFromUrl() {
   return { w: settings.get('exportW'), h: settings.get('exportH') };
 }
 
-/** Terrain uses its native grid; hybrid sky uses the displayed output density. */
+/** Size the canvas for the active presentation and display. */
 function fitCanvas() {
   const active = effectivePresentation();
+  const wireframe = active.rangePipeline === 'wireframe';
   renderer?.setPresentation(active);
   // The title is a legacy illustration; keep optional scene optics out of its
   // hidden buffer when the full landscape starts streaming terrain.
@@ -802,20 +783,20 @@ function fitCanvas() {
   // The quality rung this output was sized for: heavier rungs draw the
   // smooth layers at fewer pixels (the ladder's resolution scale).
   fittedPerfLevel = perfGovernor?.level ?? 0;
-  const outputOptions = { grid: active.grid, hybrid, progressiveDetail: active.buildPixelDetail, cssWidth: box.width, cssHeight: box.height,
+  const outputOptions = { grid: active.grid, wireframe, hybrid, progressiveDetail: active.buildPixelDetail, cssWidth: box.width, cssHeight: box.height,
     fullscreen: typeof document !== 'undefined' && isFullscreen(),
     dpr: window.devicePixelRatio || 1, exportSize: bulkExportSize,
     scale: perfGovernor?.resolutionScale(active.grid.height, { adaptive: true }) ?? 1 };
   const size = stageOutputSize(outputOptions);
   resizeStageCanvas(canvas, size.w, size.h);
   if (perfGovernor) {
-    perfGovernor.targetCanvasWidth = active.grid.width;
-    perfGovernor.canvasWidth = active.grid.width;
+    perfGovernor.targetCanvasWidth = wireframe ? size.w : active.grid.width;
+    perfGovernor.canvasWidth = wireframe ? size.w : active.grid.width;
   }
-  // Canvas resets clear context state, including nearest-neighbor sampling.
+  // Canvas resets clear context state, including image sampling.
   const ctx2d = canvas.getContext('2d');
-  if (ctx2d) ctx2d.imageSmoothingEnabled = false;
-  canvas.classList.toggle('retro', !hybrid);
+  if (ctx2d) ctx2d.imageSmoothingEnabled = wireframe;
+  canvas.classList.toggle('retro', !wireframe && !hybrid);
   landscapeHintEl?.classList.toggle(
     'is-visible',
     !bulkExportSize && shouldSuggestLandscape(canvas.clientWidth, canvas.clientHeight),
@@ -835,16 +816,12 @@ function randomizeSeed() {
   return s;
 }
 
-/** Persist a menu or keyboard preference, re-present, and redraw a paused frame. */
+/** Update stored presentation preferences used by diagnostic callers. */
 function applyDisplayPref(key, value) {
-  // A snapshot owns the presentation until it restores the player's own
-  // (its finally re-syncs the menu); a change now would save its
-  // temporary level and then be undone.
   if (snapshotBusy) return;
   // The settings store has already validated and saved the change.
   displayPrefs = { ...displayPrefs, [key]: value, ...(key === 'pixelGrid' ? { buildPixelDetail: false } : {}) };
   presentation = resolvePresentation(displayPrefs);
-  syncDisplayControls();
   perfGovernor?.forgetRecoveryHistory();
   fitCanvas();
   if (paused && sim && renderer && !bulkExportArmed) {
@@ -858,7 +835,7 @@ function applyDisplayPref(key, value) {
 // Effective display preferences on boot. Each control is generated and
 // bound by SettingsPanel; applySettingChange applies changes.
 {
-  syncDisplayControls();
+  syncSnapshotControls();
   fitCanvas();
   // The backing store is now sized against the element's own CSS box, so a
   // rotation or window resize changes the right answer -- nothing re-ran
@@ -969,7 +946,6 @@ function setSettingValue(id, value) {
 /** Why a control cannot change right now, or null. */
 function settingBlockedReason(id) {
   try {
-    if ((id === 'pixelGrid' || id === 'buildPixelDetail' || id === 'scaling') && snapshotBusy) return 'Unavailable while snapshots are being saved.';
     if (id === 'rangePace' && (bulkExportArmed || reelSaver.busy)) return 'Unavailable while frames are being exported or saved.';
     if (videoExportSession.busy || bulkExportArmed || reelSaver.busy || snapshotBusy) return 'Unavailable while video or snapshots are being saved.';
     return null;
@@ -993,7 +969,7 @@ function settingsRuntimeFacts() {
     'Camera tour': snap.tourMode || currentCameraTourMode(),
     'Canvas renderer': renderer?.backend || rendererMode,
     'Quality level': perfGovernor ? `${perfGovernor.level} of ${PERF_MAX_LEVEL} (ceiling ${renderQualityLevel(generalQuality)}, start ${perfStartLevel})` : `starts at ${perfStartLevel}`,
-    'Pixel grid': `${active.grid.width}×${active.grid.height}${active.buildPixelDetail ? ', building detail' : ''}${active.directTerrain ? ', terrain-only pipeline' : ''}`,
+    'Stage output': active.pixelated ? `${active.grid.width}×${active.grid.height} grid` : `${canvas.width}×${canvas.height} wireframe`,
     'Frame rate cap': `${playbackFps()} fps`,
     'Terrain antialiasing': edge ? `${edge.samples}× (GPU supports ${edge.capability}×; ${edge.reason})` : null,
     // Requested vs drawn, from the scene's own snapshot.
@@ -1070,25 +1046,6 @@ settings.addGuard(id => settingBlockedReason(id));
 settings.setContext({ playing: () => running && !!sim });
 settings.subscribe(applySettingChange);
 
-// Keyboard detail control: one level coarser or finer, through the same path as
-// the Display menu (persisted, re-presented, a paused frame redrawn).
-function stepPixelDetail(delta) {
-  wakeHud();
-  if (snapshotBusy) return;
-  const next = stepDetail(displayPrefs.pixelGrid, delta);
-  // Through the store, like the menu: saved, and the menu shows it.
-  if (next !== settings.get('pixelGrid')) settings.set('pixelGrid', next, { origin: 'app' });
-  else if (displayPrefs.buildPixelDetail) settings.set('buildPixelDetail', false, { origin: 'app' });
-}
-
-// Hold the current moment and save lossless PNGs. Desktop captures each
-// detail level at 1920×1080; Android captures the current live-sized frame to
-// avoid the memory and download pressure of five full-HD renders.
-const isAndroidSnapshot = /Android/i.test(navigator.userAgent);
-if (isAndroidSnapshot && snapshotBtnEl) {
-  snapshotBtnEl.title = 'Save the current frame as a PNG';
-  snapshotBtnEl.setAttribute('aria-label', 'Save the current frame as a PNG');
-}
 const nextAnimationFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
 
 function saveSnapshotFile(blob, fileName) {
@@ -1103,79 +1060,61 @@ function saveSnapshotFile(blob, fileName) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-async function saveDetailSnapshots() {
+async function saveSnapshot() {
   if (snapshotBusy || !running || !sim || !renderer) return;
   if (playbackPreparing || bulkExportArmed || songRecorder?.recording) {
     showErrorBanner('Snapshots are unavailable while the song is preparing, exporting or recording.');
     return;
   }
   const wasPaused = paused;
-  if (!wasPaused) togglePause(); // the moment holds still while captures are drawn
-  // Busy from here: the Display menu, Pause, Record and Sync wait (Stop
-  // cancels), so all captured files are this one moment.
+  const scene = sim, painter = renderer;
+  const current = () => running && sim === scene && renderer === painter;
+  const stamp = new Date();
+  const size = snapshotOutputSize(navigator.userAgent);
+  if (!wasPaused) togglePause();
   snapshotBusy = true;
   syncCameraStudio();
-  syncDetailControls();
-  const savedPrefs = displayPrefs, savedPresentation = presentation;
-  snapshotPlayerPrefs = savedPrefs;
-  const stamp = new Date();
-  const plan = snapshotCapturePlan(navigator.userAgent, savedPrefs.pixelGrid);
-  const stopped = () => !running || !sim || !renderer;
-  let cancelled = false;
+  syncSnapshotControls();
   try {
-    await captureDetailSnapshots({
-      levels: plan.levels,
-      render: async (level) => {
-        if (stopped()) { cancelled = true; throw new Error('the song was stopped'); }
-        // Fit scaling: every grid fills the full frame (integer scaling
-        // would letterbox Classic+ and Medium+ inside 1920×1080).
-        displayPrefs = { ...savedPrefs, pixelGrid: level, scaling: 'fit', buildPixelDetail: false };
-        presentation = resolvePresentation(displayPrefs);
-        bulkExportSize = plan.size;
-        fitCanvas();
-        if (plan.size) {
-          if (canvas.width !== plan.size.w || canvas.height !== plan.size.h) {
-            throw new Error(`there is no room for a ${plan.size.w}×${plan.size.h} frame right now`);
-          }
-        }
-        // A level whose targets are still being sized can miss a frame;
-        // wait a few animation frames for a completed one.
-        for (let attempt = 0; attempt < 30; attempt++) {
-          if (stopped()) { cancelled = true; throw new Error('the song was stopped'); }
-          const frame = renderer.draw(sim, 1, { preparing: false });
-          if (frame?.presented) return canvas;
-          await nextAnimationFrame();
-        }
-        throw new Error(`the ${level} frame did not finish drawing`);
-      },
-      save: async (level, output) => {
-        saveSnapshotFile(await canvasToPng(output), snapshotFileName(stamp, level));
-        // Browsers drop rapid back-to-back downloads; space them out.
-        if (plan.levels.length > 1) await new Promise((resolve) => setTimeout(resolve, 300));
-      },
-    });
+    if (size) {
+      bulkExportSize = size;
+      fitCanvas();
+      if (canvas.width !== size.w || canvas.height !== size.h) {
+        throw new Error(`there is no room for a ${size.w}×${size.h} frame right now`);
+      }
+    }
+    for (let attempt = 0; attempt < 30; attempt++) {
+      if (!current()) return;
+      if (painter.draw(scene, 1, { preparing: false })?.presented) {
+        const blob = await canvasToPng(canvas);
+        if (current()) saveSnapshotFile(blob, snapshotFileName(stamp));
+        return;
+      }
+      await nextAnimationFrame();
+    }
+    throw new Error('the frame did not finish drawing');
   } catch (err) {
-    if (!cancelled) {
+    if (current()) {
       console.error('[snapshot]', err);
-      showErrorBanner(`Could not save ${plan.levels.length === 1 ? 'the snapshot' : 'the snapshots'}: ${err?.message || err}`);
+      showErrorBanner(`Could not save the snapshot: ${err?.message || err}`);
     }
   } finally {
-    bulkExportSize = null;
-    displayPrefs = savedPrefs;
-    presentation = savedPresentation;
-    snapshotPlayerPrefs = null;
+    const resized = size && bulkExportSize === size;
+    if (resized) bulkExportSize = null;
     snapshotBusy = false;
     syncCameraStudio();
-    syncDisplayControls();
-    fitCanvas();
-    if (!stopped()) {
-      try { renderer.draw(sim, 1, { preparing: playbackPreparing }); } catch (err) { console.warn('[snapshot] redraw', err); }
+    syncSnapshotControls();
+    if (resized) fitCanvas();
+    if (current()) {
+      if (resized) {
+        try { painter.draw(scene, 1, { preparing: playbackPreparing }); } catch (err) { console.warn('[snapshot] redraw', err); }
+      }
       if (!wasPaused && paused) togglePause();
     }
     wakeHud();
   }
 }
-snapshotBtnEl?.addEventListener('click', () => { wakeHud(); saveDetailSnapshots(); });
+snapshotBtnEl?.addEventListener('click', () => { wakeHud(); saveSnapshot(); });
 // While a snapshot holds the moment, every other HUD button but Stop waits.
 document.getElementById('hudRight')?.addEventListener('click', (e) => {
   if (!snapshotBusy) return;
@@ -2032,6 +1971,7 @@ function startTimeline(timelineData, extra = {}) {
   const pinned = seedOverride !== undefined ? seedOverride : null;
   try {
     applyTerrainTourPolicy(timelineData.terrain, currentCameraTourMode(), getWorld(timelineData.worldId)?.kind);
+    const exportPrint = exportMode ? timelineData.songprint : null;
     sim = new Simulation(conductor, paramBus, {
       bpm: timelineData.bpm || 120,
       rangeListening,
@@ -2076,6 +2016,7 @@ function startTimeline(timelineData, extra = {}) {
       terrainProfiles: timelineData.terrain?.profiles || null,
       songTerrain: timelineData.terrain || null,
       touringBackdrop: timelineData.terrain?.touringBackdrop || null,
+      touringPrint: () => exportMode ? exportPrint : timelineData.songprint,
       residency: sharedResidency(),
       chapterState: extra.chapterState || (timelineData.chapterState?.seed === pinned ? timelineData.chapterState : null),
     });
@@ -2109,7 +2050,7 @@ function startTimeline(timelineData, extra = {}) {
     const analysis = identityProvisional(timelineData) ? 'opening' : 'full';
     sim.highlightReel.describeMoment = () => ({
       songSeed: runSeed, worldId: runWorldId,
-      displayPrefs: { ...(snapshotPlayerPrefs || displayPrefs) },
+      displayPrefs: { ...displayPrefs },
       qualityLevel: renderQualityLevel(generalQuality),
       sceneStartMs, continued, analysis, cameraTourMode, cameraSchedule: cameraRun?.scheduleFor(scheduleKey) || null,
       cameraStudioSettings: normalizeCameraStudioSettings(sim.cameraStudioSettings),
@@ -4384,7 +4325,7 @@ function hudIdleTick(nowRafMs) {
   // and hunting for a control that has faded under the canvas is the
   // interruption the whole overlay is built to avoid.
   if (recalibration.active) { hudSleepAtMs = nowRafMs + HUD_FADE_MS; return; }
-  // So does a snapshot: its button shows it is busy until all five are saved.
+  // Keep the snapshot's progress visible while it saves.
   if (snapshotBusy) { hudSleepAtMs = nowRafMs + HUD_FADE_MS; return; }
   // An open editor is being used, whatever the idle timer thinks. Fading
   // the Bluetooth chip out from under a half-typed value is the exact
@@ -4520,14 +4461,8 @@ window.addEventListener('keydown', (e) => {
   if ((e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar')
     && e.target?.closest?.('button, input, select, textarea, a')) return;
   if (running) wakeHud();
-  // The bounded density stepper owns these keys even at an endpoint, so
-  // a held key cannot wrap around or fall through to beat recalibration.
-  const detailDelta = detailKeyDelta(e);
-  if (detailDelta) {
-    e.preventDefault();
-    stepPixelDetail(detailDelta);
-    return;
-  }
+  // Leave the former pixel-detail keys and native browser zoom alone.
+  if (['-', '_', '=', '+'].includes(e.key) || e.code === 'NumpadAdd' || e.code === 'NumpadSubtract') return;
   if (e.key === 'Escape') {
     if (filmstripModalEl && !filmstripModalEl.classList.contains('hidden')) closeFilmstripModal();
     // Close section detail overlay on the seekbar.

@@ -247,20 +247,21 @@ export class PixelPresentation {
     if (!(canvas.width > 0 && canvas.height > 0) || !canvas.getContext('2d') || canvas.getContext('2d').isContextLost?.()) {
       this.failFrame('output-context'); return null;
     }
+    if (this.working) this._releaseWorking();
     this.source = canvas;
     this._pending = { generation: this.generation, outputSize: size };
     this.diagnostics.frame = { presented: false, generation: this.generation, reason: 'in-progress' };
     this.diagnostics.output = { width: canvas.width, height: canvas.height };
     return canvas;
   }
-  finishDirectFrame() {
+  finishDirectFrame({ terrainPixelated = true } = {}) {
     const pending = this._pending, canvas = this.canvas;
     if (!pending || pending.generation !== this.generation || pending.outputSize !== `${canvas.width}x${canvas.height}`) return this.failFrame('stale-frame');
     this._pending = null;
     const result = { presented: true, generation: this.generation, frameId: ++this.frameId };
     this.diagnostics.frame = result;
-    this.diagnostics.directTerrain = true;
-    this._capture = { ...result, canvas, pixelated: false, terrainPixelated: true,
+    this.diagnostics.directTerrain = terrainPixelated;
+    this._capture = { ...result, canvas, pixelated: false, terrainPixelated,
       scaling: this.presentation.scaling, width: canvas.width, height: canvas.height,
       outputSize: pending.outputSize, grid: this.grid, pixelPolicyVersion: PIXEL_POLICY_VERSION };
     return result;

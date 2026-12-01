@@ -21,6 +21,16 @@ test('hybrid output matches the displayed content density with a 1080p ceiling',
   assert.deepEqual(size({ hybrid: true, cssWidth: 960, cssHeight: 600, dpr: 1.25 }), { w: 1200, h: 675 });
 });
 
+test('wireframe output uses display density independent of the legacy terrain grid', () => {
+  for (const grid of [{ width: 320, height: 180 }, { width: 640, height: 360 }]) {
+    const opts = { grid, wireframe: true, cssWidth: 1280, cssHeight: 720, dpr: 1.25 };
+    assert.deepEqual(stageOutputSize(opts), { w: 1600, h: 900 });
+    assert.deepEqual(stageOutputSize({ ...opts, scale: .75 }), { w: 1200, h: 675 });
+    assert.deepEqual(stageOutputSize({ ...opts, fullscreen: true, cssHeight: 800 }), { w: 1600, h: 1000 });
+    assert.deepEqual(stageOutputSize({ ...opts, exportSize: { w: 1920, h: 1080 } }), { w: 1920, h: 1080 });
+  }
+});
+
 test('fullscreen landscape output matches physical viewport dimensions', () => {
   assert.deepEqual(size({ hybrid: true, fullscreen: true, cssWidth: 1024, cssHeight: 600, dpr: 1.5 }), { w: 1536, h: 900 });
   assert.deepEqual(size({ hybrid: true, fullscreen: true, cssWidth: 2560, cssHeight: 1440, dpr: 1 }), { w: 2560, h: 1440 });
@@ -66,7 +76,7 @@ test('every presentation composites through the hybrid pipeline, whatever the UR
   const begin = main.indexOf('function effectivePresentation()');
   const code = main.slice(begin, main.indexOf('\n}\n', begin) + 3);
   const context = vm.createContext({ bulkPresentation: null, presentation: { scaling: 'fit', cinematicPixel: true },
-    directTerrainExperiment: () => false, location: { search: '?rangePipeline=single' }, experience: 'landscape',
+    touringSceneEnabled: () => false, directTerrainExperiment: () => false, location: { search: '?rangePipeline=single' }, experience: 'landscape',
     bulkExportSize: null, document: {}, isFullscreen: () => false });
   vm.runInContext(code, context);
   assert.equal(context.effectivePresentation().rangePipeline, 'hybrid');
@@ -81,7 +91,7 @@ test('fullscreen landscape selects cover and restores the saved fit on exit', ()
   const start = main.indexOf('function effectivePresentation()');
   const code = main.slice(start, main.indexOf('\n}\n', start) + 3);
   const context = vm.createContext({ bulkPresentation: null, presentation: { scaling: 'fit' },
-    directTerrainExperiment: () => false, location: { search: '' }, experience: 'landscape',
+    touringSceneEnabled: () => false, directTerrainExperiment: () => false, location: { search: '' }, experience: 'landscape',
     bulkExportSize: null, document: {}, isFullscreen: () => true });
   vm.runInContext(code, context);
   assert.equal(context.effectivePresentation().scaling, 'cover');
@@ -97,7 +107,7 @@ test('fullscreen entry and exit resize the landscape while retaining the saved s
   const canvas = { width: 320, height: 180, classList: { toggle() {} },
     getBoundingClientRect: () => ({ width: 1024, height: 600 }), getContext: () => ({}) };
   const context = vm.createContext({ bulkPresentation: null, presentation: { scaling: 'fit', grid: { width: 320, height: 180 } },
-    directTerrainExperiment: () => false, location: { search: '' }, experience: 'landscape',
+    touringSceneEnabled: () => false, directTerrainExperiment: () => false, location: { search: '' }, experience: 'landscape',
     document: {}, isFullscreen: () => fullscreen, renderer: { setPresentation(value) { selected = value; } },
     titlePresentation: null, fitPixelLayout() {}, perfGovernor: null, bulkExportSize: null, canvas, stageOutputSize,
     sim: { biomes: { world: { kind: 'alpine' } } }, rangePresentation: { enabled: true }, voxelRangePilot: null,
@@ -165,7 +175,7 @@ test('growing detail fits continuously while preserving the saved fixed integer 
   const code = main.slice(begin, main.indexOf('\n}\n', begin) + 3);
   const context = vm.createContext({ bulkPresentation: null,
     presentation: { scaling: 'integer', buildPixelDetail: true },
-    directTerrainExperiment: () => false, voxelRangePilot: null,
+    touringSceneEnabled: () => false, directTerrainExperiment: () => false, voxelRangePilot: null,
     location: { search: '' }, experience: 'landscape', bulkExportSize: null, document: {}, isFullscreen: () => false });
   vm.runInContext(code, context);
   assert.equal(context.effectivePresentation().scaling, 'fit');
@@ -174,31 +184,53 @@ test('growing detail fits continuously while preserving the saved fixed integer 
   assert.equal(context.effectivePresentation().scaling, 'integer');
 });
 
-for (const userAgent of ['Android 13', 'Desktop']) test(`actual ${userAgent} landscape snapshot temporarily selects fixed detail and restores growing playback`, async () => {
-  const { captureDetailSnapshots, snapshotCapturePlan } = await import('../src/ui/DetailSnapshots.js');
-  const begin = main.indexOf('async function saveDetailSnapshots()');
+test('Touring presentation stays wireframe for playback, fullscreen, and export with legacy pixel options', () => {
+  const begin = main.indexOf('function effectivePresentation()');
   const code = main.slice(begin, main.indexOf('\n}\n', begin) + 3);
-  const savedPrefs = { version: 2, look: 'cinematic', pixelGrid: 'medium', buildPixelDetail: true };
+  const legacy = { scaling: 'integer', pixelated: true, cinematicPixel: true, buildPixelDetail: true };
+  const context = vm.createContext({ presentation: legacy, bulkPresentation: null, bulkExportSize: null,
+    touringSceneEnabled: () => true, directTerrainExperiment: () => false, voxelRangePilot: null,
+    document: {}, isFullscreen: () => false });
+  vm.runInContext(code, context);
+  const modes = () => {
+    const p = context.effectivePresentation();
+    return [p.rangePipeline, p.pixelated, p.cinematicPixel, p.buildPixelDetail, p.scaling];
+  };
+  assert.deepEqual(modes(), ['wireframe', false, false, false, 'fit']);
+  context.isFullscreen = () => true;
+  assert.deepEqual(modes(), ['wireframe', false, false, false, 'cover']);
+  context.bulkPresentation = { ...legacy, grid: { width: 320, height: 180 } };
+  context.bulkExportSize = { w: 1920, h: 1080 };
+  assert.deepEqual(modes(), ['wireframe', false, false, false, 'fit']);
+  assert.equal(context.presentation.scaling, 'integer');
+});
+
+for (const userAgent of ['Android 13', 'Desktop']) test(`${userAgent} saves one PNG at the correct size and restores playback`, async () => {
+  const { snapshotOutputSize, snapshotFileName } = await import('../src/ui/DetailSnapshots.js');
+  const begin = main.indexOf('async function saveSnapshot()');
+  const code = main.slice(begin, main.indexOf('\n}\n', begin) + 3);
   const captured = [], drawn = [], studioLocks = [];
-  const context = vm.createContext({ snapshotBusy: false, running: true, sim: {}, paused: true, playbackPreparing: false,
-    bulkExportArmed: false, songRecorder: null, snapshotPlayerPrefs: null, bulkExportSize: null, displayPrefs: savedPrefs,
-    presentation: resolvePresentation(savedPrefs), navigator: { userAgent }, canvas: { width: 960, height: 540 },
-    resolvePresentation, snapshotCapturePlan, captureDetailSnapshots, snapshotFileName: (_date, level) => level,
-    syncDetailControls() {}, syncDisplayControls() {}, syncCameraStudio() { studioLocks.push(context.snapshotBusy); }, wakeHud() {},
-    fitCanvas() { context.canvas.width = context.bulkExportSize?.w || context.presentation.grid.width;
-      context.canvas.height = context.bulkExportSize?.h || context.presentation.grid.height; },
-    renderer: { draw() { drawn.push(context.presentation.buildPixelDetail); return { presented: true }; } },
-    canvasToPng: async () => ({}), saveSnapshotFile(_png, name) { captured.push(name); },
-    setTimeout(fn) { fn(); }, console: { error(error) { throw error; }, warn(error) { throw error; } },
+  const context = vm.createContext({ snapshotBusy: false, running: true, sim: {}, paused: false, playbackPreparing: false,
+    bulkExportArmed: false, songRecorder: null, bulkExportSize: null, navigator: { userAgent }, canvas: { width: 960, height: 540 },
+    snapshotOutputSize, snapshotFileName, togglePause() { context.paused = !context.paused; },
+    syncSnapshotControls() {}, syncCameraStudio() { studioLocks.push(context.snapshotBusy); }, wakeHud() {},
+    fitCanvas() { context.canvas.width = context.bulkExportSize?.w || 960; context.canvas.height = context.bulkExportSize?.h || 540; },
+    renderer: { draw() { drawn.push(context.canvas.width); return { presented: true }; } },
+    canvasToPng: async ({ width, height }) => [width, height], saveSnapshotFile(png, name) { captured.push({ png, name }); },
+    console: { error(error) { throw error; }, warn(error) { throw error; } },
     showErrorBanner(error) { throw Error(error); },
   });
+  assert.ok(begin >= 0, 'the snapshot button has a one-frame save action');
   vm.runInContext(code, context);
-  await context.saveDetailSnapshots();
-  assert.equal(captured.length, userAgent.startsWith('Android') ? 1 : 5);
-  assert.ok(drawn.slice(0, -1).every(growing => growing === false));
-  assert.equal(drawn.at(-1), true);
-  assert.equal(context.displayPrefs, savedPrefs);
+  await context.saveSnapshot();
+  const android = userAgent.startsWith('Android');
+  assert.equal(captured.length, 1);
+  assert.match(captured[0].name, /^midio_\d{8}\.png$/);
+  assert.deepEqual(captured[0].png, android ? [960, 540] : [1920, 1080]);
+  assert.deepEqual(drawn, android ? [960] : [1920, 960]);
+  assert.deepEqual([context.canvas.width, context.canvas.height], [960, 540]);
   assert.equal(context.bulkExportSize, null);
   assert.equal(context.snapshotBusy, false);
-  assert.deepEqual(studioLocks, [true, false], 'camera controls lock for the whole snapshot set');
+  assert.equal(context.paused, false);
+  assert.deepEqual(studioLocks, [true, false], 'camera controls lock while the snapshot saves');
 });

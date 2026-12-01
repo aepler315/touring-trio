@@ -4,14 +4,14 @@ import { drawTouringForeground } from '../src/render/TouringForeground.js';
 
 const fit = { x: 0, y: 0, width: 1280, height: 720 };
 
-function render({ crossing = null, worldX = 200, quality = 0 } = {}) {
-  const fills = [], calls = [];
+function render({ crossing = null, worldX = 200, quality = 0, hue } = {}) {
+  const strokes = [], calls = [];
   let path;
   const ctx = new Proxy({
     beginPath() { path = []; },
     moveTo(x, y) { path.push({ x, y }); },
     lineTo(x, y) { path.push({ x, y }); },
-    fill() { fills.push({ style: this.fillStyle.stops ?? this.fillStyle, path }); },
+    stroke() { strokes.push({ style: this.strokeStyle, path }); },
     createLinearGradient() {
       return { stops: [], addColorStop(at, color) { this.stops.push([at, color]); } };
     },
@@ -32,46 +32,58 @@ function render({ crossing = null, worldX = 200, quality = 0 } = {}) {
   };
   const sim = { touringTrio: true, stageW: fit.width, stageH: fit.height, groundField: ground,
     heardTimeMs: 6500, perf: { level: quality },
+    ...(hue === undefined ? {} : { biomes: { touringWireHue: hue } }),
     trio: { ground, originX: 250, worldX: 222, valleyCrossing(x, time) {
       assert.equal(x, worldX);
       assert.equal(time, 6500);
       return crossing;
     } } };
-  const cast = { draw() { calls.push(['cast', fills.length]); } };
+  const cast = { draw() { calls.push(['cast', strokes.length]); } };
   drawTouringForeground(ctx, fit, sim, cast, 0, { worldX });
-  return { fills, calls };
+  return { strokes, calls };
 }
 
 test('the creek cuts through the physical bank while the dry lanes keep exact world support', () => {
   for (const quality of [0, 6]) {
-    const { fills } = render({ quality });
-    const bankSections = fills.filter(({ style }) => style?.[0]?.[1] === '#43554a');
-    assert.equal(bankSections.length, 2, 'the creek must leave two banks');
-    const dryLeft = bankSections[0].path, dryRight = bankSections[1].path;
+    const { strokes } = render({ quality });
+    const dryLeft = strokes.find(({ path }) => path[0]?.x === -96 && path[1]?.x === 350 && path[1]?.y === 600)?.path;
+    const dryRight = strokes.find(({ path }) => path[0]?.x === 570 && path[0]?.y === 600)?.path;
+    assert.ok(dryLeft && dryRight, 'the creek must leave two banks');
     assert.ok(dryLeft.every(({ x }) => x <= 350));
     assert.ok(dryRight.every(({ x }) => x >= 570));
     assert.deepEqual(dryLeft[1], { x: 350, y: 600 });
     assert.deepEqual(dryRight[0], { x: 570, y: 600 });
     assert.ok(dryRight.some(({ x, y }) => x === 800 && y === 569));
-    assert.ok(fills.some(({ path }) => path.some(({ x, y }) => x === 800 && y === 569)
+    assert.ok(strokes.some(({ path }) => path.some(({ x, y }) => x === 800 && y === 569)
       && path.some(({ x, y }) => x === 775 && y === 600)
       && path.some(({ x, y }) => x === 825 && y === 600)), 'the obstacle uses the contact curve');
   }
 });
 
-test('wooden raft and houseboat render at the same deck as their riders and only the houseboat has a cabin', () => {
+test('the raft and houseboat mesh share the exact rider deck and only the houseboat has a cabin', () => {
   const crossing = { x: 457, deckY: 634, waterY: 646, width: 128, progress: .46 };
   const raft = render({ crossing: { ...crossing, kind: 'raft' } });
   const houseboat = render({ crossing: { ...crossing, kind: 'houseboat' } });
-  for (const { fills, calls } of [raft, houseboat]) {
-    assert.ok(fills.some(({ path }) => path.some(({ x, y }) => x > 380 && x < 540 && y === 634)),
-      'the deck reaches the rider support');
+  const deck = path => path[0]?.x === 393 && path[0]?.y === 634
+    && path[1]?.x === 521 && path[1]?.y === 634;
+  for (const { strokes, calls } of [raft, houseboat]) {
+    assert.ok(strokes.some(({ path }) => deck(path)), 'the deck reaches the rider support');
     assert.ok(calls.some(([method, x, y]) => method === 'translate' && x === 457 && y === 646),
       'the vessel reflects around its local water line');
-    assert.equal(calls.find(([name]) => name === 'cast')?.[1], fills.length, 'the cast draws over the vessel');
+    assert.equal(calls.find(([name]) => name === 'cast')?.[1], strokes.length, 'the cast draws over the vessel');
   }
-  assert.equal(raft.fills.some(({ path }) => path.some(({ x, y }) => x > 380 && x < 540 && y < 606)), false);
-  assert.ok(houseboat.fills.some(({ path }) => path.some(({ x, y }) => x > 380 && x < 540 && y < 606)),
+  assert.equal(raft.strokes.some(({ path }) => deck(path) && path.some(({ y }) => y < 606)), false);
+  assert.ok(houseboat.strokes.some(({ path }) => deck(path) && path.some(({ y }) => y < 606)),
     'the cabin is visibly taller than the raft');
   assert.deepEqual(render({ crossing: { ...crossing, kind: 'houseboat' } }), houseboat);
+});
+
+test('a crossing vessel’s deck glow follows the scene hue', () => {
+  const crossing = { kind: 'houseboat', x: 457, deckY: 634, waterY: 646, width: 128 };
+  for (const hue of [42, 285]) {
+    const { strokes } = render({ crossing, hue });
+    const deck = strokes.filter(({ path }) => path[0]?.x === 393 && path[0]?.y === 634
+      && path[1]?.x === 521 && path[1]?.y === 634);
+    assert.ok(deck.filter(({ style }) => new RegExp(`^hsl\\(${hue}[ ,]`).test(style)).length >= 2);
+  }
 });

@@ -3,13 +3,13 @@
 Touring Trio is the trio side scroller. Midio Pixel remains a separate, active
 repository and landscape product; do not replace it or edit it as part of Trio work.
 The three performers and physical foreground own the composition, with a large,
-futuristic wireframe style drawn at output resolution. Pixel-art mountain ranges
-pan horizontally behind them. Geography is welcome as backdrop material; it must
+futuristic wireframe style drawn at output resolution. Wireframe mountain ranges
+pan horizontally behind them in a palette driven by Songprint. Geography must
 not turn the product back into a landscape viewer. The water-level side view stays
 fixed, and heard time controls horizontal travel. Keep scenery and physical support
 separate, while using one shared support curve for bodies and the foreground mesh.
 The active route follows the west bank of the Pend Oreille River at Box Canyon
-Reservoir. Two baked, pixelated skylines look across the water from the opposite
+Reservoir. Two baked skylines look across the water from the opposite
 ridge. Heard song time drives one finite bank traversal, registered to the
 panorama. The physical platform opens at mapped creek mouths and rises over
 mapped spurs. Retain the shared bank support, boat deck contact, and the
@@ -91,8 +91,9 @@ See [verification usage](docs/verification.md) for approvals, CI tiers and failu
 - Keep geographic provenance, source lattice, ridge/spur structure, coherent
   metres and shared CPU/GPU deformation. Catalog geography differs from composed
   artworks; label placement/relief changes honestly.
-- Current Look is Cinematic, terrain grids are pixelated, sky is deliberately
-  smooth, pixel scaling is Uniform. Depth, Pixel/Palette looks, real-time video
+- Touring draws the sky, terrain, water, cast and support mesh at output
+  resolution. Legacy landscape comparisons retain Cinematic pixel grids.
+  Depth, Pixel/Palette looks, real-time video
   recording and old cast/performer features are retired. Frame-by-frame MP4 export
   and optional Camera Studio are current; see their docs rather than old recorder UI.
 - Heard song time controls construction, camera and weather. Seek/replay and late

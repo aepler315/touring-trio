@@ -297,21 +297,21 @@ export const SETTINGS = Object.freeze([
   {
     id: 'pixelGrid', url: 'pixelGrid', section: 'appearance', group: 'Resolution', tier: 'basic', maturity: 'stable',
     label: 'Pixel detail', type: 'enum', default: CINEMATIC_PIXEL_GRID,
-    description: 'The backdrop pixel grid. The trio and wireframe foreground keep full output resolution. Larger background grids cost more; Detailed is four times Classic.',
+    description: 'Legacy pixel grid used by capture and comparison tools. Touring Trio draws at output resolution.',
     options: [
       { value: 'classic', label: 'Classic — 320×180' }, { value: 'classicPlus', label: 'Classic+ — 400×225' },
       { value: 'medium', label: 'Medium — 480×270' }, { value: 'mediumPlus', label: 'Medium+ — 560×315' },
       { value: 'detailed', label: 'Detailed — 640×360' },
     ],
-    persist: 'saved', storage: displayField('pixelGrid'), lifecycle: 'live', controlId: 'display-pixelGrid',
+    persist: 'saved', storage: displayField('pixelGrid'), lifecycle: 'live', ui: false,
     // Choosing a fixed grid stops automatic growth.
     couples: () => ({ buildPixelDetail: false }),
   },
   {
     id: 'buildPixelDetail', url: 'buildDetail', section: 'appearance', group: 'Resolution', tier: 'basic', maturity: 'stable',
     label: 'Build pixel detail', type: 'boolean', default: true,
-    description: 'Start at Classic pixels and sharpen to Detailed as the mountains rise. Choosing a fixed Pixel detail turns this off.',
-    persist: 'saved', storage: displayField('buildPixelDetail'), lifecycle: 'live', controlId: 'display-buildPixelDetail',
+    description: 'Legacy progressive grid option used by capture and comparison tools. Touring Trio draws at output resolution.',
+    persist: 'saved', storage: displayField('buildPixelDetail'), lifecycle: 'live', ui: false,
     requires: [
       { id: 'directTerrain', is: false, reason: 'The terrain-only pixel experiment draws at a fixed grid.' },
       { id: 'voxelRange', is: false, reason: 'The voxel pilot draws at a fixed grid.' },
@@ -320,9 +320,9 @@ export const SETTINGS = Object.freeze([
   {
     id: 'scaling', url: 'scaling', section: 'appearance', group: 'Presentation', tier: 'basic', maturity: 'stable',
     label: 'Scaling', type: 'enum', default: 'fit',
-    description: 'Fit fills the window and keeps the aspect. Integer uses evenly sized screen pixels, with borders when needed. Fullscreen always covers.',
+    description: 'Legacy pixel scaling option used by capture and comparison tools. Touring Trio fits in a window and covers in fullscreen.',
     options: [{ value: 'fit', label: 'Fit' }, { value: 'integer', label: 'Integer' }],
-    persist: 'saved', storage: displayField('scaling'), lifecycle: 'live', controlId: 'display-scaling',
+    persist: 'saved', storage: displayField('scaling'), lifecycle: 'live', ui: false,
   },
   {
     id: 'rangeMsaa', url: 'rangeMsaa', section: 'experiments', group: 'Diagnostics', tier: 'developer', maturity: 'diagnostic',
@@ -348,7 +348,7 @@ export const SETTINGS = Object.freeze([
   })),
   {
     id: 'mp4Resolution', section: 'playback', group: 'Video export', tier: 'basic', maturity: 'stable',
-    label: 'Video export resolution', description: 'Output pixels for frame-by-frame MP4 export; independent of the live landscape pixel grid.',
+    label: 'Video export resolution', description: 'Dimensions of each rendered MP4 frame.',
     type: 'enum', default: MP4_EXPORT_DEFAULTS.resolutionId,
     options: MP4_EXPORT_RESOLUTIONS.map(({ id: value, label }) => ({ value, label })),
     persist: 'saved', storage: recordField(MP4_EXPORT_STORAGE_KEY, 'resolutionId', value => {

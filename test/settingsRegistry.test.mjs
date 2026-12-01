@@ -50,6 +50,15 @@ test('defaults resolve with no URL and no storage', () => {
   assert.deepEqual(retired, []);
 });
 
+test('historical pixel options still parse for tools without adding playback controls', () => {
+  const { entries, unknown } = resolveSettings({ search: '?pixelGrid=mediumPlus&buildDetail=1&scaling=integer' });
+  assert.deepEqual(unknown, []);
+  assert.equal(entries.pixelGrid.value, 'mediumPlus');
+  assert.equal(entries.buildPixelDetail.value, true);
+  assert.equal(entries.scaling.value, 'integer');
+  for (const id of ['pixelGrid', 'buildPixelDetail', 'scaling']) assert.equal(settingDefinition(id).ui, false);
+});
+
 test('saving URL overrides preserves the visit when legacy preference writers report failure', () => {
   const history = memoryHistory('https://example.test/?maxQuality=low&pixelGrid=classic&shuffle=0');
   const storage = { getItem: () => null, setItem() { throw Error('quota'); } };

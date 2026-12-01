@@ -69,7 +69,7 @@ export class TouringSkyMessages {
       phase: local / WINDOW_MS, phrase: window.phrase, symbol: window.symbol, cx: window.cx, cy: window.cy };
   }
 
-  draw(ctx, viewport, { timeMs = 0, night = 1, melody = 0, opacity = 1 } = {}) {
+  draw(ctx, viewport, { timeMs = 0, night = 1, melody = 0, opacity = 1, hue = null } = {}) {
     const state = this.stateAt(timeMs);
     const diagnostic = { active: state.active, phrase: state.phrase || null, symbol: state.symbol || null,
       constellations: 0, constellationStars: 0, points: 0, segments: 0, extraCanvasBytes: 0 };
@@ -81,7 +81,8 @@ export class TouringSkyMessages {
     ctx.save();
     try {
       ctx.globalCompositeOperation = 'source-over';
-      ctx.strokeStyle = '#b6ccdf'; ctx.fillStyle = '#e2eaf0';
+      ctx.strokeStyle = hue === null ? '#b6ccdf' : `hsl(${hue} 76% 72%)`;
+      ctx.fillStyle = hue === null ? '#e2eaf0' : `hsl(${hue} 85% 85%)`;
       ctx.lineWidth = Math.max(.35, .45 * scale);
       ctx.globalAlpha = .10 * visibility;
       ctx.beginPath();

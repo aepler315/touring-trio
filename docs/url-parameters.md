@@ -26,13 +26,13 @@ Lifecycle: when a change reaches a running page.
 
 | Parameter | Setting | Values | Default | Lifecycle | In Settings | Persistence |
 | --- | --- | --- | --- | --- | --- | --- |
-| `pixelGrid` | Pixel detail | `classic`, `classicPlus`, `medium`, `mediumPlus`, `detailed` | `detailed` | Live | yes | Saved in this browser when changed in Settings; a URL value lasts for the visit |
-| `buildDetail` | Build pixel detail | `1`, `0` | `on` | Live | yes | Saved in this browser when changed in Settings; a URL value lasts for the visit |
-| `scaling` | Scaling | `fit`, `integer` | `fit` | Live | yes | Saved in this browser when changed in Settings; a URL value lasts for the visit |
+| `pixelGrid` | Pixel detail | `classic`, `classicPlus`, `medium`, `mediumPlus`, `detailed` | `detailed` | Live | no (URL only) | Saved in this browser when changed in Settings; a URL value lasts for the visit |
+| `buildDetail` | Build pixel detail | `1`, `0` | `on` | Live | no (URL only) | Saved in this browser when changed in Settings; a URL value lasts for the visit |
+| `scaling` | Scaling | `fit`, `integer` | `fit` | Live | no (URL only) | Saved in this browser when changed in Settings; a URL value lasts for the visit |
 
-- `pixelGrid` — The backdrop pixel grid. The trio and wireframe foreground keep full output resolution. Larger background grids cost more; Detailed is four times Classic.
-- `buildDetail` — Start at Classic pixels and sharpen to Detailed as the mountains rise. Choosing a fixed Pixel detail turns this off. Inactive unless: The terrain-only pixel experiment draws at a fixed grid. The voxel pilot draws at a fixed grid. The Touring Trio stage has a fixed water-level camera; geographic terrain and camera controls do not apply.
-- `scaling` — Fit fills the window and keeps the aspect. Integer uses evenly sized screen pixels, with borders when needed. Fullscreen always covers.
+- `pixelGrid` — Legacy pixel grid used by capture and comparison tools. Touring Trio draws at output resolution.
+- `buildDetail` — Legacy progressive grid option used by capture and comparison tools. Touring Trio draws at output resolution. Inactive unless: The terrain-only pixel experiment draws at a fixed grid. The voxel pilot draws at a fixed grid. The Touring Trio stage has a fixed water-level camera; geographic terrain and camera controls do not apply.
+- `scaling` — Legacy pixel scaling option used by capture and comparison tools. Touring Trio fits in a window and covers in fullscreen.
 
 ## Camera
 
@@ -113,7 +113,7 @@ Lifecycle: when a change reaches a running page.
 | `lyrics` | Timed lyric grounding | `1`, `0` | `on` | Next song | yes | Saved in this browser when changed in Settings; a URL value lasts for the visit |
 | `btLatency` | Bluetooth delay (ms) | -500–500 | `0` | Live | yes | Saved in this browser when changed in Settings; a URL value lasts for the visit |
 
-- `mp4Resolution` — Output pixels for frame-by-frame MP4 export; independent of the live landscape pixel grid.
+- `mp4Resolution` — Dimensions of each rendered MP4 frame.
 - `mp4Fps` — Frames per second for MP4 export; independent of the live frame-rate limit.
 - `shuffle` — Play library songs in a shuffled order.
 - `continuous` — Start the next library song automatically after a countdown.

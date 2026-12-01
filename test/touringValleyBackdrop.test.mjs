@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { drawTouringValley, touringValleyGeometry } from '../src/world/TouringValleyBackdrop.js';
+import { PEND_OREILLE_VALLEY } from '../src/world/terrain/pendOreilleValley.js';
 
 const viewport = { width: 1408, height: 848 };
 const nearSkyline = Array.from({ length: 101 }, (_, i) => Math.sin(i * .23) * 4 + 8);
@@ -15,7 +16,8 @@ test('both measured silhouettes traverse a finite panorama with the route center
   assert.equal(opening.center, .15);
   assert.equal(middle.center, .5);
   assert.equal(ending.center, .85);
-  assert.ok(Math.abs(opening.start) < 1e-12 && Math.abs(ending.end - 1) < 1e-12);
+  assert.ok(opening.start >= 0 && opening.start < opening.center);
+  assert.ok(ending.end <= 1 && ending.end > ending.center);
   assert.deepEqual(touringValleyGeometry(valley, viewport, -1), opening);
   assert.deepEqual(touringValleyGeometry(valley, viewport, 2), ending);
   assert.deepEqual(touringValleyGeometry(valley, viewport, .5), middle);
@@ -35,6 +37,13 @@ test('the baked route stays registered at the visible cast origin inside the ove
     assert.ok(Math.abs(position - anchorX) < 1e-8);
     assert.ok(start >= 0 && end <= 1);
   }
+});
+
+test('the stage lens narrows the panorama while keeping the closer ridge in front of the distant crest', () => {
+  const { near, far, start, end, waterY } = touringValleyGeometry(PEND_OREILLE_VALLEY, viewport, .5);
+  assert.ok(end - start < .28, 'the visible span should let the measured relief read at stage scale');
+  assert.ok(Math.max(...near.map(p => p.y)) < waterY);
+  assert.ok(Math.min(...far.map(p => p.y)) < Math.min(...near.map(p => p.y)));
 });
 
 test('pastel distance, measured outline and foothills paint in depth order with a shared reflection shore', () => {

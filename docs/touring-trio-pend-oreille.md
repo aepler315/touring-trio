@@ -44,9 +44,17 @@ The bake turns uniform shoreline stations into bearings from the fixed
 observer, smoothing small bank folds and adding 150 samples of context at both
 ends. Along each bearing, terrain is sampled every 40 m to 56 km. The near crest
 selects the highest apparent angle in the first 11 km past the far bank and
-the distant crest uses the terrain beyond it. Angles include Earth curvature
-and use the same scale for both layers. The renderer magnifies their shared
-relief range and gives the farther mountains a pastel lift and slower pan.
+the distant crest uses the terrain beyond it. Angles include Earth curvature.
+The renderer uses one angle domain for both layers, compresses the far layer's
+relief, and gives it a slower pan. A tighter horizontal panorama window keeps
+the track station registered to the trio's stage origin. The waterline and
+physical stage keep their fixed side-view framing.
+
+The sky, ridges, and stage draw glowing wireframe geometry directly onto the
+output canvas. The palette angle comes from Songprint's measured spectral tilt
+and curve. The scene uses cyan while the print is unavailable. Reflections reuse
+the ridge paths under the shoreline, and the procedural fallback uses the same
+mesh and palette. See [the wireframe decision](decisions/0002-songprint-wireframe.md).
 
 The five foreground spurs come from prominence peaks in the elevation profile
 sampled 700, 1,200 and 1,700 m inland of the route. This represents the relief

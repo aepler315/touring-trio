@@ -430,7 +430,7 @@ export class Midasus {
     return { x: x0 - 8, y: y0 - 8, w: x1 - x0 + 16, h: y1 - y0 + 16 };
   }
 
-  draw(ctx, particleMul = 1, lights = null) {
+  draw(ctx, particleMul = 1, lights = null, wireHue = null) {
     // Only DEEP_SPACE hands rendering to BiomeManager's tiny comet-head dot
     // (drawDeepSky) -- WINDUP/ASCENT/REENTRY render right here, in the
     // character layer, in front of the mountains, where the player is
@@ -438,6 +438,8 @@ export class Midasus {
     // ticked past 0.02, ~24ms into a voyage -- the whole departure/return
     // was invisible).
     if (this.voyage.phase === VoyagePhase.DEEP_SPACE) return;
+    const baseHue = wireHue ?? this.hue;
+    const emissive = wireHue !== null;
     // Shared build-up swell (EnsembleDirector.swell) composes with her own
     // voyage presentation scale -- 1 (no-op) outside a build-up.
     const swell = this._ens && this._ens.swell != null ? this._ens.swell : 1;
@@ -447,18 +449,30 @@ export class Midasus {
     // same value, growing it widens BOTH axes together (her disc, unlike
     // Midio's single-axis pinch, spans x and y equally).
     const presScale = this.voyage.presentationScale * swell * this._discScale;
-    const sat = Math.round(58 - 28 * this.rest); // spectral: pale, never candy
-    this.debris.draw(ctx, this.hue, this.rest, particleMul); // behind her core and burst motes
+    const sat = Math.round((emissive ? 91 : 58) - 28 * this.rest);
+    this.debris.draw(ctx, baseHue, this.rest, particleMul, emissive); // behind her core and burst motes
     // Calm sections soften the note bursts.
     const calmFade = 1 - 0.4 * (this._calmLevel || 0);
     for (const p of this.particles.active) {
       const t = p.age / p.life;
       const size = p.size * (1 - t);
       if (size <= 0) continue;
-      ctx.fillStyle = `hsla(${p.hue},${sat}%,65%,${(1 - t) * 0.9 * calmFade})`;
+      const color = `hsla(${wireHue ?? p.hue},${sat}%,65%,${(1 - t) * 0.9 * calmFade})`;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, size, 0, Math.PI * 2);
-      ctx.fill();
+      if (emissive) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 0.85;
+        ctx.moveTo(p.x, p.y - size);
+        ctx.lineTo(p.x + size, p.y);
+        ctx.lineTo(p.x, p.y + size);
+        ctx.lineTo(p.x - size, p.y);
+        ctx.closePath();
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = color;
+        ctx.arc(p.x, p.y, size, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     // Note slashes: bright cuts along her velocity, gone in a blink.
     ctx.save();
@@ -466,7 +480,7 @@ export class Midasus {
     ctx.lineCap = 'round';
     for (const s of this.slashes) {
       const u = s.age / SLASH_LIFE_SEC;
-      ctx.strokeStyle = `hsla(${s.hue},70%,78%,${0.85 * (1 - u)})`;
+      ctx.strokeStyle = `hsla(${wireHue ?? s.hue},70%,78%,${0.85 * (1 - u)})`;
       ctx.lineWidth = 2.6 * (1 - u * 0.6);
       const ext = s.len * (0.4 + 0.6 * u); // the cut extends as it fades
       ctx.beginPath();
@@ -493,7 +507,8 @@ export class Midasus {
     // her before a voyage launch and recedes her through the climb (1
     // outside a voyage, so ordinary performance is untouched).
     const coreGlowR = MIDASUS_HEX_R * 1.55 * this.pulse * DRAW_SCALE * presScale;
-    drawGlowHalo(ctx, this.p.x, this.p.y, coreGlowR, coreGlowR, this.hue, 0.32, { sat, light: 74 });
+    drawGlowHalo(ctx, this.p.x, this.p.y, coreGlowR, coreGlowR, baseHue, emissive ? 0.16 : 0.32,
+      { sat, light: emissive ? 55 : 74 });
 
     // Ink contour (outline) under the crisp pass: her diamond stays
     // knife-edged against the blurred halo drawn just above.
@@ -503,13 +518,13 @@ export class Midasus {
       // Rare shared transition tumble (see EnsembleDirector.maybeTumble).
       rotX: this._ens ? (this._ens.tumbleRotX || 0) : 0,
       rotY: this._ens ? (this._ens.tumbleRotY || 0) : 0,
-    }, this.hue, {
-      satBase: sat, lightBase: 70, outline: true,
-      widthBase: 2.1, widthGlow: 2.4,
+    }, baseHue, {
+      satBase: sat, lightBase: 70, glowBoost: emissive ? 10 : 34, outline: true,
+      widthBase: emissive ? 1.8 : 2.1, widthGlow: 2.4, emissive,
       lights, // Movement VII: celestial + ground pulses + Midio (never her own glow -- see Renderer._drawTrioCast)
     });
 
     // The baby stars ride on top of her pass — small enough never to mask her.
-    this.babies.draw(ctx, this.hue, this.rest);
+    this.babies.draw(ctx, baseHue, this.rest, emissive);
   }
 }

@@ -39,8 +39,9 @@ export async function prepareTouringTerrain(load, enabled = touringSceneEnabled(
       const caption = Object.freeze({ rows: [{ label: 'Backdrop', name: data.caption }],
         stats: 'West-bank route and opposite-ridge skyline · creek mouths and spurs enlarged for traversal',
         credit: 'Terrain and hydrography: USGS 3DEP, NHD and NHDPlus HR' });
+      const measuredPrint = isBackdropPrint(measured) ? measured : null;
       return { touringBackdrop: Object.freeze({ id: data.id, kind: 'pend-oreille-valley', valley: data,
-        caption, tone: isBackdropPrint(measured) ? touringToneCast(measured) : null }), allLoaded: true };
+        caption, print: measuredPrint, tone: touringToneCast(measuredPrint) }), allLoaded: true };
     }
     let touringBackdrop = null;
     if (measured) touringBackdrop = await loadTouringRangeForPrint(measured);

@@ -130,9 +130,9 @@ batch rendering with ffmpeg, use `node tools/bulk-export.mjs --help`.
 | --- | --- |
 | Pause / Resume | Freeze or continue the performance and audio together |
 | Stop | Stop playback and return to the upload screen |
-| Fullscreen button | Fill the Landscape viewport at physical output dimensions; restore the saved scaling preference on exit |
+| Fullscreen button | Fill the viewport at physical output dimensions and return to a fitted frame on exit |
 | **Use a music folder** / **Select music files** | Choose a persistent folder or session files, according to browser support |
-| Snapshot button | Save one current-level, live-sized PNG on Android; save the five detail levels at full HD on desktop |
+| Snapshot button | Save one PNG at 1920×1080 on desktop or at the current display size on Android |
 | **Browse library** | Open the library: search, sort, folder view, auto-tag. `Esc` closes it |
 | **Timed lyric grounding: on/off** | Enable or skip lyric lookup; remembered between sessions |
 | Stage selector | Choose the render resolution, including 8-bit and 8-bit intensive presets |
