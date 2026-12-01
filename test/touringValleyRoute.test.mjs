@@ -18,6 +18,37 @@ const valley = {
   spurs: [{ position: .34, widthM: 620, reliefM: 160 }],
 };
 
+test('landmark centers match the fitted creek mouths and the named spur crest', () => {
+  const route = new TouringValleyRoute({ ...valley, features: {
+    spurs: [{ position: .34, name: 'Upper Spur', neighbor: 'Main Ridge' }],
+  } }, 40_000, 1280, 604.8);
+  assert.deepEqual(route.landmarks, [
+    { kind: 'creek', name: 'Upper Creek', center: route.creeks[0].center },
+    { kind: 'ridge', name: 'Upper Spur', neighbor: 'Main Ridge', center: route.ridges[0].center },
+    { kind: 'creek', name: 'Wide Creek', center: route.creeks[1].center },
+    { kind: 'creek', name: 'Lower Creek', center: route.creeks[2].center },
+  ]);
+});
+
+test('fields avoid the physical climbs and mapped narrows retain their whole stretch', () => {
+  const route = new TouringValleyRoute({ ...valley, features: {
+    fields: [{ start: .04, end: .43 }], narrows: [{ start: .33, end: .69 }],
+  } }, 40_000, 1280, 604.8);
+  const { fields, narrows } = route.features(0, route.length);
+  assert.ok(fields.length > 1, 'the mouth and spur split the field frontage');
+  for (const field of fields) {
+    assert.ok(route.progressAt(field.start) >= .04 - 1e-9 && route.progressAt(field.end) <= .43 + 1e-9);
+    assert.ok([...route.creeks, ...route.ridges].every(feature => field.end < feature.start || field.start > feature.end));
+  }
+  assert.equal(narrows.length, 1);
+  assert.ok(Math.abs(route.progressAt(narrows[0].start) - .33) < 1e-9);
+  assert.ok(Math.abs(route.progressAt(narrows[0].end) - .69) < 1e-9);
+  assert.deepEqual(route.features(0, 20).fields, []);
+  assert.deepEqual(route.features(0, 20).narrows, []);
+  const plain = new TouringValleyRoute(valley, 40_000, 1280, 604.8);
+  assert.deepEqual(route.supportPoints(0, route.length), plain.supportPoints(0, plain.length));
+});
+
 test('a finite heard-time route keeps the measured skyline registered to each fitted shoreline mouth', () => {
   const route = new TouringValleyRoute(valley, 40_000, 1280, 604.8);
   assert.equal(route.travelAt(-100), 0);
@@ -114,6 +145,10 @@ test('the offline scene carries both performers through a houseboat crossing acr
     true, undefined, 1, null, { valley: true });
   assert.match(terrain.touringBackdrop.caption.rows[0].name, /Pend Oreille/);
   const route = new TouringValleyRoute(terrain.touringBackdrop.valley, 40_000, 1280, 604.8);
+  assert.equal(route.landmarks.length, route.creeks.length + route.ridges.length);
+  assert.ok(route.landmarks.filter(mark => mark.kind === 'ridge').every(mark => mark.name && mark.neighbor));
+  assert.ok(route.fields.length > 0);
+  assert.equal(route.narrows.length, 4);
   for (const mouth of route.creeks) {
     for (let travel = mouth.approach; travel <= mouth.departure; travel += 2) {
       const crossing = route.crossingAt(travel, travel / route.length * route.durationMs, 435.2);

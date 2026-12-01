@@ -26,7 +26,7 @@ test('both measured silhouettes traverse a finite panorama with the route center
   assert.notDeepEqual(middle.near, middle.far);
   assert.equal(opening.waterY, ending.waterY);
   assert.ok(middle.near.length < 400);
-  assert.ok(middle.far.every(p => p.y > viewport.height * .28));
+  assert.ok(middle.far.every(p => p.y > 0 && p.y < middle.waterY));
 });
 
 test('the baked route stays registered at the visible cast origin inside the overscan', () => {
@@ -44,6 +44,14 @@ test('the stage lens narrows the panorama while keeping the closer ridge in fron
   assert.ok(end - start < .28, 'the visible span should let the measured relief read at stage scale');
   assert.ok(Math.max(...near.map(p => p.y)) < waterY);
   assert.ok(Math.min(...far.map(p => p.y)) < Math.min(...near.map(p => p.y)));
+});
+
+test('the geographic walls reach into the upper quarter while the bank stays at water level', () => {
+  const { near, far, shoreline, waterY } = touringValleyGeometry(PEND_OREILLE_VALLEY, viewport, .5);
+  assert.equal(waterY, viewport.height * .56);
+  assert.ok(shoreline.every(p => p.y >= waterY && p.y < viewport.height * .59));
+  assert.ok(Math.min(...near.map(p => p.y)) < viewport.height * .25);
+  assert.ok(far.filter(p => p.y < viewport.height * .33).length > far.length * .8);
 });
 
 test('pastel distance, measured outline and foothills paint in depth order with a shared reflection shore', () => {

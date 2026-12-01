@@ -1,4 +1,5 @@
 import { drawTouringForeground, TOURING_SUPPORT_FRAC } from './TouringForeground.js';
+import { drawTouringLandmarkTags } from './TouringLandmarkTags.js';
 import { drawTouringScenery } from './TouringScenery.js';
 import { CanvasBuffers } from './CanvasResidency.js';
 import { drawPixelGlow, pixelHeatOffset } from './PixelEffects.js';
@@ -505,6 +506,12 @@ export class Renderer {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
     }
 
+    if (touringWireframe && !deferPost) {
+      biomeManager.touringLandmarkDraw = drawTouringLandmarkTags(ctx, outputFit, {
+        route: sim.touringRoute, songBeat: sim.songBeat, timeMs: sim.heardTimeMs ?? sim.timeMs,
+        hue: biomeManager.touringWireHue,
+      });
+    }
     ctx.restore(); // fitted output clip
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     this._drawOutputBars(ctx, canvas, outputFit);

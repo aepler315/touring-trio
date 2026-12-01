@@ -4,7 +4,7 @@ import { drawTouringForeground } from '../src/render/TouringForeground.js';
 
 const fit = { x: 0, y: 0, width: 1280, height: 720 };
 
-function render({ crossing = null, worldX = 200, quality = 0, hue } = {}) {
+function render({ crossing = null, worldX = 200, quality = 0, hue, fields = [], narrows = [], peakY = 569 } = {}) {
   const strokes = [], calls = [];
   let path;
   const ctx = new Proxy({
@@ -16,7 +16,7 @@ function render({ crossing = null, worldX = 200, quality = 0, hue } = {}) {
       return { stops: [], addColorStop(at, color) { this.stops.push([at, color]); } };
     },
   }, { get: (o, k) => k in o ? o[k] : (...args) => calls.push([k, ...args]) });
-  const heightAt = x => x === 750 ? 569 : 600;
+  const heightAt = x => x === 750 ? peakY : 600;
   const ground = { baseGroundY: 600, heightAt,
     supportPoints: (left, right) => [{ x: left, y: heightAt(left) },
       ...[725, 750, 775].filter(x => x > left && x < right).map(x => ({ x, y: heightAt(x) })),
@@ -27,6 +27,7 @@ function render({ crossing = null, worldX = 200, quality = 0, hue } = {}) {
         creeks: [{ start: 300, end: 520, center: 410, width: 220, kind: 'raft' }],
         ridges: [{ start: 600, end: 900, center: 750, height: 60,
           obstacles: [{ x: 750, width: 50, height: 31 }] }],
+        fields, narrows,
       };
     },
   };
@@ -42,6 +43,26 @@ function render({ crossing = null, worldX = 200, quality = 0, hue } = {}) {
   drawTouringForeground(ctx, fit, sim, cast, 0, { worldX });
   return { strokes, calls };
 }
+
+test('crop rows and river hazards draw behind the physical bank without adding support', () => {
+  const plain = render();
+  const decorated = render({ fields: [{ start: 10, end: 235 }], narrows: [{ start: 600, end: 900 }] });
+  const contact = ({ path }) => path[0]?.x === -96 && path[1]?.x === 350 && path[1]?.y === 600;
+  const bank = decorated.strokes.findIndex(contact);
+  const decorations = decorated.strokes.slice(0, bank);
+  assert.deepEqual(decorated.strokes.slice(bank), plain.strokes.slice(plain.strokes.findIndex(contact)));
+  assert.ok(decorations.some(({ path }) => path.length >= 14 && path.every(({ x, y }) => x < 320 && y < 600)),
+    'parallel crop rows sit behind the dry bank');
+  assert.ok(decorations.some(({ path }) => path.length >= 8 && path.every(({ x, y }) => x > 580 && y < 590)),
+    'rock or driftwood facets sit in the river');
+});
+
+test('driftwood remains out in the water along a high bank', () => {
+  const { strokes } = render({ hue: 196, peakY: 458, narrows: [{ start: 660, end: 885 }] });
+  const driftwood = strokes.findLast(({ style }) => /^hsl\(165 84% 79%/.test(style));
+  assert.ok(driftwood?.path.length > 7);
+  assert.ok(driftwood.path.every(({ y }) => y > 405 && y < 458));
+});
 
 test('the creek cuts through the physical bank while the dry lanes keep exact world support', () => {
   for (const quality of [0, 6]) {

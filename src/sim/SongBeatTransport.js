@@ -39,6 +39,23 @@ export class SongBeatTransport {
     return s.beat + (tMs - s.tMs) / s.beatPeriodMs;
   }
 
+  beatOnOrAfter(tMs) {
+    if (this.freeTime) return null;
+    const beat = Math.ceil(this._beatAt(tMs) - this.originBeat - 1e-9) + this.originBeat;
+    return Math.max(tMs, this._timeAtBeat(beat));
+  }
+
+  beatOnOrBefore(tMs) {
+    if (this.freeTime) return null;
+    const beat = Math.floor(this._beatAt(tMs) - this.originBeat + 1e-9) + this.originBeat;
+    return Math.min(tMs, this._timeAtBeat(beat));
+  }
+
+  _timeAtBeat(beat) {
+    const s = this.segments[indexAt(this.segments, beat, 'beat')];
+    return s.tMs + (beat - s.beat) * s.beatPeriodMs;
+  }
+
   snapshotAt(tMs) {
     const s = this.segments[indexAt(this.segments, tMs, 'tMs')];
     const beat = this._beatAt(tMs) - this.originBeat;

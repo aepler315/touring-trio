@@ -3,22 +3,24 @@ import { touringValleyGeometry } from '../world/TouringValleyBackdrop.js';
 import { touringDancingRidgeWireframe } from '../world/TouringDancingRidge.js';
 import { DANCE_LAYERS, ridgeKickEnv } from '../world/MountainChoreo.js';
 import { touringStarFlux } from '../world/TouringStarAtlas.js';
+import { paintTouringEdgeFoliage } from './TouringEdgeFoliage.js';
 import { paintTouringRidgeMesh, paintTouringRidgePleats, songprintWireHue, strokeTouringWire } from './TouringWireframe.js';
 
 function proceduralHorizons({ width, height }, waterY, worldX, seed) {
   const near = [], far = [], foothills = [], shoreline = [];
   const phase = (seed % 4001) * .021;
   for (let i = 0; i <= 160; i++) {
-    const x = width * i / 160;
+    const u = i / 160, x = width * u;
     const relief = (shift, rate) => {
       const u = (x + worldX * rate) / height;
       return .46 + .22 * Math.sin(u * 4.7 + phase + shift) + .13 * Math.sin(u * 10.9 + shift)
         + .09 * Math.sin(u * 23.7 + phase);
     };
     const r = relief(0, .065);
+    const shoulder = (2 * u - 1) ** 2;
     const shoreY = waterY + height * (.012 + .008 * r);
-    near.push({ x, y: height * (.52 - .16 * r) });
-    far.push({ x, y: height * (.435 - .12 * relief(2.1, .034)) });
+    near.push({ x, y: height * (.47 - .25 * r - .056 * shoulder) });
+    far.push({ x, y: height * (.34 - .17 * relief(2.1, .034) - .042 * shoulder) });
     foothills.push({ x, y: shoreY - height * (.019 + r * .067) });
     shoreline.push({ x, y: shoreY });
   }
@@ -43,7 +45,7 @@ function paintStars(ctx, stage, atlas, hue, timeMs, quality) {
 
 function paintCelestial(ctx, stage, hue, kick, alpha = 1) {
   const { width, height } = stage;
-  const x = width * .86, y = height * .309, radius = height * .038;
+  const x = width * .82, y = height * .052, radius = height * .026;
   ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2);
   strokeTouringWire(ctx, hue, { width: 1.1, alpha: (.64 + .22 * kick) * alpha, light: 82, glow: 1.1 });
   ctx.beginPath();
@@ -59,6 +61,15 @@ function paintCelestial(ctx, stage, hue, kick, alpha = 1) {
   strokeTouringWire(ctx, hue, { width: .67, alpha: .39 * alpha, glow: 0 });
 }
 
+function paintReflection(ctx, waterY, depth, paint) {
+  ctx.save();
+  try {
+    ctx.translate(0, waterY * (1 + depth));
+    ctx.scale(1, -depth);
+    paint();
+  } finally { ctx.restore(); }
+}
+
 function paintWater(ctx, stage, waterY, hue, timeMs, quality, paintMirror, shoreline) {
   const { width, height } = stage;
   const depth = height - waterY;
@@ -71,10 +82,7 @@ function paintWater(ctx, stage, waterY, hue, timeMs, quality, paintMirror, shore
     for (const p of shoreline) ctx.lineTo(p.x, p.y);
     ctx.lineTo(width, height); ctx.lineTo(0, height); ctx.closePath(); ctx.clip();
     ctx.fillStyle = surface; ctx.fillRect(0, waterY, width, depth);
-    ctx.save();
-    ctx.translate(0, waterY * 1.66); ctx.scale(1, -.66);
     paintMirror();
-    ctx.restore();
     const rows = quality >= 4 ? 7 : 11, columns = 24;
     const wave = (u, v) => waterY + depth * v * v
       + v * (3.8 * Math.sin(u * 19 + timeMs * .0016) + 2.2 * Math.sin(u * 35 - timeMs * .0012));
@@ -134,8 +142,9 @@ export function drawTouringScenery(ctx, stage, sim, worldX, output) {
         rows: reflected ? 2 : mesh.rows, glow: reflected ? 0 : .92, fill,
       });
     }
-    paintTouringRidgePleats(ctx, ridge, hue - 8, { alpha: (.57 + .28 * kick) * strength, reflected });
   };
+  const paintDancingRidge = (strength, reflected = false) =>
+    paintTouringRidgePleats(ctx, ridge, hue - 8, { alpha: (.57 + .28 * kick) * strength, reflected });
 
   ctx.save();
   try {
@@ -153,10 +162,16 @@ export function drawTouringScenery(ctx, stage, sim, worldX, output) {
     manager.drawDeepSky?.(ctx, manager.skyVoyage, stage, { hue, timeMs, layer: 'atlas' });
     paintCelestial(ctx, stage, hue, kick);
     paintMeshes(1);
+    paintDancingRidge(1);
     manager.touringWaterDraw = paintWater(ctx, stage, waterY, hue, timeMs, quality, () => {
-      paintMeshes(.33, true);
-      paintCelestial(ctx, stage, hue, kick, .26);
+      paintReflection(ctx, waterY, .66, () => paintMeshes(.33, true));
+      // Compress the high canopy's reflection into the water exposed above the walking bank.
+      paintReflection(ctx, waterY, .47, () => {
+        paintDancingRidge(.33, true);
+        paintCelestial(ctx, stage, hue, kick, .26);
+      });
     }, shoreline);
+    paintTouringEdgeFoliage(ctx, stage, output, { hue, seed: sim.songSeed, worldX, timeMs, quality });
     manager.drawDeepSky?.(ctx, manager.skyVoyage, stage, { hue, timeMs, layer: 'effects' });
   } finally { ctx.restore(); }
 

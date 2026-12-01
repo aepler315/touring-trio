@@ -242,8 +242,11 @@ async function captureFrame(page, timeMs, args) {
     const progress = route?.progressAt(renderedWorldX);
     const heardTime = sim.heardTimeMs ?? sim.timeMs;
     const crossing = sim.trio?.valleyCrossing?.(renderedWorldX, heardTime);
+    const viewStart = renderedWorldX - sim.trio?.originX;
+    const details = route?.features(viewStart, viewStart + sim.stageW);
     const valley = route ? { worldX: renderedWorldX, progress, routePositionM: progress * source.valley.routeLengthM,
-      rise: route.baseGroundY - route.heightAt(renderedWorldX), crossing: crossing ? {
+      rise: route.baseGroundY - route.heightAt(renderedWorldX), fields: details.fields, narrows: details.narrows,
+      crossing: crossing ? {
         name: crossing.creek.name, kind: crossing.kind, progress: crossing.progress,
         x: crossing.x, width: crossing.width, deckY: crossing.deckY,
         riders: sim.trio.valleyRiders(renderedWorldX, heardTime),
@@ -302,6 +305,7 @@ async function captureFrame(page, timeMs, args) {
       nightSky: structuredClone(mgr.touringStarDraw || null),
       skySecrets: structuredClone(mgr.touringMessageDraw || null),
       dancingRidge: structuredClone(mgr.touringDancingDraw || null),
+      landmarks: structuredClone(mgr.touringLandmarkDraw || []),
       residency: mgr.residency?.snapshot?.() || null, quality: smw.perfLevel,
       state: { heardTimeMs: sim.heardTimeMs, worldX: sim.worldX, worldId: sim.worldId,
         actorClockMs: sim.trio?.clockMs ?? null, actorWorldX: sim.trio?.worldX ?? null,
@@ -397,7 +401,9 @@ async function reviewSource(browser, source, mode, args, out, installCounters) {
     // A later -> earlier -> later cold-rebuild sequence exercises backward
     // seek reconstruction. Each target is replayed from the same reset seed.
     const crossingSeek = checkpoints.find(point => point.kind === 'houseboat');
-    const seekTimes = [...new Set([crossingSeek?.timeMs ?? times[Math.min(2, times.length - 1)], times[0]])];
+    const tagSeek = run.frames.findLast(frame => frame.landmarks?.some(tag => tag.kind === 'ridge'));
+    const seekTimes = [...new Set([tagSeek?.timeMs, crossingSeek?.timeMs ?? times[Math.min(2, times.length - 1)], times[0]])]
+      .filter(Number.isFinite);
     for (const timeMs of modern ? seekTimes : []) {
       const attempts = [];
       for (let i = 0; i < 2; i++) {

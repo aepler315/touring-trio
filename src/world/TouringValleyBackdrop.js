@@ -32,20 +32,21 @@ export function touringValleyGeometry(valley, { width, height }, routeProgress, 
   const farCenter = mid + (center - mid) * .91;
   const start = center - anchor * window, end = start + window;
   const { lo, span } = angleDomain(valley);
-  // The shared angle domain preserves both profiles' structure. Compress the
-  // more distant relief and raise it slightly above the valley wall.
-  const waterY = height * .56, reliefPx = height * .221;
+  // Enlarge the surveyed relief above the fixed shore. The taller shoulders
+  // bring the walls around the stage without changing the bearing sampled at x.
+  const waterY = height * .56, reliefPx = height * .338;
   const count = Math.min(384, Math.max(48, Math.ceil(width / 4)));
   const far = [], near = [], foothills = [], shoreline = [];
   let visibleFarSamples = 0;
   for (let i = 0; i <= count; i++) {
-    const x = i / count * width;
-    const delta = (i / count - anchor) * window;
+    const u = i / count, x = u * width;
+    const delta = (u - anchor) * window;
     const station = center + delta;
     const nearAngle = (sampleAngle(valley.nearSkyline, station) - lo) / span;
     const farAngle = (sampleAngle(valley.farSkyline, farCenter + delta) - lo) / span;
-    const nearY = height * .534 - nearAngle * reliefPx;
-    const farY = height * .461 - farAngle * reliefPx * .82;
+    const shoulder = (2 * u - 1) ** 2;
+    const nearY = height * (.466 - .056 * shoulder) - nearAngle * reliefPx;
+    const farY = height * (.327 - .042 * shoulder) - farAngle * reliefPx * .63;
     const shoreY = height * (.575 + nearAngle * .006 + .003 * Math.sin(station * 46));
     near.push({ x, y: nearY });
     far.push({ x, y: farY });
