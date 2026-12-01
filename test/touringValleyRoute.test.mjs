@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { TouringValleyRoute } from '../src/world/TouringValleyRoute.js';
 import { TouringGroundField } from '../src/world/TouringGroundField.js';
 import { prepareTouringTerrain } from '../src/world/TouringScene.js';
+import { PEND_OREILLE_VALLEY } from '../src/world/terrain/pendOreilleValley.js';
 import { Conductor } from '../src/core/Conductor.js';
 import { ParamBus } from '../src/core/ParamBus.js';
 import { Simulation } from '../src/sim/Simulation.js';
@@ -32,6 +33,21 @@ test('a finite heard-time route keeps the measured skyline registered to each fi
   }
 });
 
+test('the Pend Oreille crossings are five times wider around their registered centers', () => {
+  for (const stageWidth of [1280, 854]) {
+    const route = new TouringValleyRoute(PEND_OREILLE_VALLEY, 40_000, stageWidth, 604.8);
+    for (const [i, creek] of route.creeks.entries()) {
+      const surveyed = PEND_OREILLE_VALLEY.creeks[i];
+      const previousWidth = surveyed.widthM * 20 * (stageWidth / 1280);
+      assert.ok(Math.abs(creek.end - creek.start - previousWidth * 5) < 1e-8, creek.name);
+      assert.ok(Math.abs((creek.start + creek.end) / 2 - creek.center) < 1e-8, creek.name);
+      assert.ok(Math.abs(route.progressAt(creek.center) - surveyed.position) < 1e-9, creek.name);
+      if (i > 0) assert.ok(creek.approach > route.creeks[i - 1].departure);
+    }
+    assert.equal(route.ridges.length, PEND_OREILLE_VALLEY.spurs.length);
+  }
+});
+
 test('the climb and its boulder are on the same exact polyline as physical contact', () => {
   const route = new TouringValleyRoute(valley, 40_000, 1280, 604.8);
   const ground = new TouringGroundField(604.8, { valleyRoute: route });
@@ -42,6 +58,27 @@ test('the climb and its boulder are on the same exact polyline as physical conta
   const segment = ground.supportPoints(ridge.start, ridge.end);
   assert.ok(segment.some(p => p.x === obstacle.x && p.y === ground.heightAt(obstacle.x)));
   assert.ok(segment.every(p => p.y === ground.heightAt(p.x)));
+});
+
+test('the Ruby Creek spur keeps its broad dry shoulder outside the crossing', () => {
+  const route = new TouringValleyRoute(PEND_OREILLE_VALLEY, 40_000, 1280, 604.8);
+  const rubyIndex = route.creeks.findIndex(creek => creek.name === 'Ruby Creek');
+  const ruby = route.creeks[rubyIndex];
+  const next = route.creeks[rubyIndex + 1];
+  const sourceStation = PEND_OREILLE_VALLEY.creeks[rubyIndex].position;
+  const surveyed = PEND_OREILLE_VALLEY.spurs.find(spur => spur.position > sourceStation);
+  const ridge = route.ridges.find(spur => spur.center > ruby.end);
+
+  assert.ok(ridge.start > ruby.end && ridge.end < next.start, 'both creek gaps stay open');
+  assert.ok(Math.abs(route.progressAt(ridge.center) - surveyed.position) < 1e-9);
+  assert.equal(ridge.height, surveyed.reliefM * .63);
+  assert.ok(ridge.center - ridge.start < 150, 'the water-facing shoulder fits the dry bank');
+  assert.equal(ridge.end - ridge.center, 520, 'the other shoulder retains its full width');
+  const [near, far] = ridge.obstacles;
+  assert.ok(near.x - near.width / 2 > ridge.start && near.x + near.width / 2 < ridge.center);
+  assert.ok(far.x - far.width / 2 > ridge.center && far.x + far.width / 2 < ridge.end);
+  assert.deepEqual(route.supportPoints(ridge.start, ridge.end).find(({ x }) => x === ridge.center),
+    { x: ridge.center, y: route.baseGroundY - ridge.height });
 });
 
 test('both riders jump onto the same deck and disembark onto dry land', () => {

@@ -98,64 +98,28 @@ export function paintValleyRock(ctx, contour, height, hue) {
   strokeTouringWire(ctx, hue, { width: 1.15, alpha: .7, light: 76, glow: .65 });
 }
 
-export function paintValleyBankDetail(ctx, { left, right, worldOffset, surface, hue, detailed }) {
-  const stride = detailed ? 43 : 86;
-  ctx.beginPath();
-  for (let tile = Math.ceil((left + worldOffset) / stride); tile * stride - worldOffset < right; tile++) {
-    const seed = hashSeed(tile);
-    const x = tile * stride - worldOffset + (seed & 15);
-    if (x - 11 < left || x + 11 > right) continue;
-    const y = surface(x);
-    if (seed & 16) {
-      ctx.moveTo(x - 4, y + 1); ctx.lineTo(x - 7, y - 6); ctx.lineTo(x + 1, y + 1);
-      ctx.lineTo(x + 3, y - 9); ctx.lineTo(x + 4, y + 1);
-      ctx.lineTo(x + 9, y - 4); ctx.lineTo(x + 6, y + 3); ctx.closePath();
-    } else {
-      const nearY = y + 8 + ((seed >>> 6) & 7);
-      const h = 2 + ((seed >>> 7) & 3);
-      ctx.moveTo(x - 9, nearY); ctx.lineTo(x - 4, nearY - h); ctx.lineTo(x + 3, nearY - h);
-      ctx.lineTo(x + 10, nearY); ctx.lineTo(x + 2, nearY + 2); ctx.closePath();
-      ctx.moveTo(x - 4, nearY - h); ctx.lineTo(x + 2, nearY + 2);
-    }
-  }
-  strokeTouringWire(ctx, hue, { width: .75, alpha: .45, light: 71, glow: .4 });
-}
-
 function vesselProfile(ctx, x, y, width, keel, houseboat, hue, reflected) {
-  const line = ([px, py], ...rest) => {
-    ctx.moveTo(x + px * width, y + py);
-    for (const [u, v] of rest) ctx.lineTo(x + u * width, y + v);
-  };
+  const left = x - width * .5, right = x + width * .5;
   ctx.beginPath();
-  line([-.5, 0], [.5, 0], [.44, keel], [-.39, keel]); ctx.closePath();
+  ctx.moveTo(left, y); ctx.lineTo(right, y);
+  ctx.lineTo(x + width * .44, y + keel); ctx.lineTo(x - width * .39, y + keel);
+  ctx.closePath();
   if (houseboat) {
-    line([-.16, 0], [-.16, -33], [.087, -33], [.157, -27], [.157, 0]); ctx.closePath();
-    line([-.19, -33], [-.13, -41], [.058, -43], [.17, -33], [.178, -31], [-.18, -31]); ctx.closePath();
+    const cabinHeight = Math.min(33, width * .24);
+    ctx.moveTo(x - width * .16, y);
+    ctx.lineTo(x - width * .16, y - cabinHeight);
+    ctx.lineTo(x + width * .09, y - cabinHeight);
+    ctx.lineTo(x + width * .16, y - cabinHeight * .76);
+    ctx.lineTo(x + width * .16, y);
+    ctx.closePath();
   }
   if (reflected) {
     strokeTouringWire(ctx, hue, { width: 1.2, alpha: .26, light: 72, glow: .45 });
     return;
   }
   ctx.fillStyle = `hsl(${hue} 53% 8% / .88)`; ctx.fill();
-  if (houseboat) {
-    line([-.19, -33], [.058, -43], [.087, -33]);
-    line([-.132, -25], [-.04, -25], [-.04, -11], [-.132, -11]); ctx.closePath();
-    line([-.012, -25], [.071, -25], [.125, -21], [.125, -11], [-.012, -11]); ctx.closePath();
-    line([-.16, -8], [.157, -8]);
-    for (const rail of [-.435, -.338, -.203, .182, .31, .432]) line([rail, 0], [rail, -9]);
-    line([-.435, -9], [-.203, -9]);
-    line([.182, -9], [.432, -9]);
-    line([-.484, 4], [.48, 4]);
-  } else {
-    for (const plank of [5, 8, 11]) {
-      if (plank >= keel) break;
-      line([-.48 + plank * .007, plank], [.49 - plank * .005, plank]);
-    }
-    for (const strap of [-.29, .22]) line([strap, 0], [strap + .025, keel]);
-  }
-  line([-.5, 0], [-.29, keel], [-.07, 0], [.16, keel], [.34, 0], [.44, keel]);
   strokeTouringWire(ctx, hue, { width: 1, alpha: .65, light: 73, glow: .65 });
-  ctx.beginPath(); line([-.5, 0], [.5, 0]);
+  ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y);
   strokeTouringWire(ctx, hue, { width: 1.6, alpha: .96, light: 86, glow: 1.2 });
 }
 
@@ -170,7 +134,6 @@ export function paintValleyVessel(ctx, { kind, x, waterY, width, deckY = waterY 
   } finally { ctx.restore(); }
   ctx.beginPath();
   ctx.moveTo(x - width * .66, waterY + 9); ctx.quadraticCurveTo(x - width * .28, waterY + 15, x + width * .43, waterY + 6);
-  ctx.moveTo(x - width * .81, waterY + 17); ctx.quadraticCurveTo(x - width * .41, waterY + 21, x + width * .10, waterY + 15);
   strokeTouringWire(ctx, hue, { width: 1, alpha: .45, light: 75, glow: .55 });
   vesselProfile(ctx, x, deckY, width, keel, houseboat, hue, false);
 }

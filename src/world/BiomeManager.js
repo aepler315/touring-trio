@@ -2675,7 +2675,7 @@ export class BiomeManager {
   }
 
 
-  drawDeepSky(ctx, voyage, canvas, { hue = null, timeMs = this.tSec * 1000 } = {}) {
+  drawDeepSky(ctx, voyage, canvas, { hue = null, timeMs = this.tSec * 1000, layer = 'all' } = {}) {
     if (!identityAllows(this.world, 'deepSky')) return;
     if (!voyage) return;
     const nowMs = timeMs;
@@ -2694,7 +2694,7 @@ export class BiomeManager {
     // The Star Atlas draws whether or not she's away: every crystallized
     // constellation stays in the sky for the rest of the song, twinkling
     // per-star and glinting with the beat (atlasPulse rides the heard-time slamAt).
-    if (voyage.atlas.length) {
+    if (layer !== 'effects' && voyage.atlas.length) {
       const pulse = voyage.atlasPulse || 0;
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
@@ -2729,6 +2729,7 @@ export class BiomeManager {
       }
       ctx.restore();
     }
+    if (layer === 'atlas') return;
 
     // The finale's supernova cascade: each detonating atlas star throws an
     // expanding ring, a hot core, and a five-ray flare. Drawn whether or

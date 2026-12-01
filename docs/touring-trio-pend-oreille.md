@@ -51,10 +51,12 @@ the track station registered to the trio's stage origin. The waterline and
 physical stage keep their fixed side-view framing.
 
 The sky, ridges, and stage draw glowing wireframe geometry directly onto the
-output canvas. The palette angle comes from Songprint's measured spectral tilt
-and curve. The scene uses cyan while the print is unavailable. Reflections reuse
-the ridge paths under the shoreline, and the procedural fallback uses the same
-mesh and palette. See [the wireframe decision](decisions/0002-songprint-wireframe.md).
+output canvas. Stars span the stage behind the translucent geographic ridges and
+water. The Dancing Ridge spans the width above the geographic skyline. Its
+accordion folds hang from the moving crest and squeeze and swing with the music.
+Reflections reuse the ridge paths under the shoreline. The palette angle comes
+from Songprint's measured spectral tilt and curve, with cyan while the print is
+unavailable. The procedural fallback uses the same mesh and palette. See [the wireframe decision](decisions/0002-songprint-wireframe.md).
 
 The five foreground spurs come from prominence peaks in the elevation profile
 sampled 700, 1,200 and 1,700 m inland of the route. This represents the relief
@@ -63,10 +65,11 @@ climbs and adds forest and local obstacles at side-scroller scale.
 
 The route follows heard song time. Land distances are compressed to a stage
 34,000 pixels long at the nominal 1,280-pixel width. Crossing centers shift
-three quarters of the way toward equal spacing. Channel widths use a shared
-exaggeration, subject to the space between neighbors. The five geographic
-estimates total 72.2 m over 74.0 km of bank. They occupy about 4.25% of the
-rendered route, retaining their order and relative widths. Calispell and
+three quarters of the way toward equal spacing. The stage uses 100 pixels per
+metre of estimated channel width at nominal size, capped by the space between
+neighbors. The five geographic estimates total 72.2 m over 74.0 km of bank.
+The rendered mouths are five times wider than in the original route and occupy
+about 21.2% of the stage, with the same centers and relative widths. Calispell and
 Tacoma use houseboats and the three smaller mouths use timber rafts.
 
 ## Rebuild

@@ -1,6 +1,7 @@
 import { clamp, clamp01, lerp, smoothstep } from '../utils/math.js';
 
 const HOUSEBOAT_MOUTH_M = 15;
+const CREEK_MOUTH_PX_PER_METRE = 100;
 
 // Map the survey to a finite side-scrolling stage and relax the river's tight
 // clusters toward regular spacing. The skyline takes the inverse mapping.
@@ -25,7 +26,7 @@ function fittedCreeks(creeks, stations, scale) {
     const spacing = Math.min(center - stations[i].x, stations[i + 2].x - center);
     const kind = creek.widthM >= HOUSEBOAT_MOUTH_M ? 'houseboat' : 'raft';
     const vesselWidth = (kind === 'houseboat' ? 207 : 144) * scale;
-    const width = Math.min(spacing * .64, creek.widthM * 20 * scale);
+    const width = Math.min(spacing * .64, creek.widthM * CREEK_MOUTH_PX_PER_METRE * scale);
     return { name: creek.name, center, width, kind, vesselWidth: Math.min(vesselWidth, width * .81),
       start: center - width / 2, end: center + width / 2 };
   });
@@ -35,18 +36,28 @@ function fittedSpurs(spurs, creeks, stations, pixelsPerMetre, scale) {
   const ridges = [];
   for (const spur of spurs) {
     const center = mapStation(stations, spur.position, 'source', 'x');
-    let room = Infinity;
+    let leftRoom = Infinity, rightRoom = Infinity;
+    // Ordered mouths bound each shoulder separately. If the crest is in a
+    // mouth, the negative room also rules out that spur.
     for (const creek of creeks) {
-      room = Math.min(room, Math.max(creek.start - center, center - creek.end));
+      if (creek.end > center) {
+        rightRoom = creek.start - center;
+        break;
+      }
+      leftRoom = center - creek.end;
     }
-    const halfWidth = Math.min(clamp(spur.widthM * pixelsPerMetre * .8, 165 * scale, 520 * scale), room * .92);
-    if (halfWidth < 36 * scale) continue;
+    const halfWidth = clamp(spur.widthM * pixelsPerMetre * .8, 165 * scale, 520 * scale);
+    const leftWidth = Math.min(halfWidth, leftRoom * .92);
+    const rightWidth = Math.min(halfWidth, rightRoom * .92);
+    if (Math.min(leftWidth, rightWidth) < 36 * scale) continue;
     const height = clamp(spur.reliefM * .63, 22, 142) * scale;
     const obstacles = height >= 58 * scale
-      ? [{ x: center - halfWidth * .37, width: Math.min(halfWidth * .21, 45 * scale), height: height * .18 }]
+      ? [{ x: center - leftWidth * .37, width: Math.min(leftWidth * .21, 45 * scale), height: height * .18 }]
       : [];
-    if (height > 106 * scale) obstacles.push({ x: center + halfWidth * .31, width: 36 * scale, height: height * .12 });
-    ridges.push({ start: center - halfWidth, end: center + halfWidth, center, height, obstacles });
+    if (height > 106 * scale) {
+      obstacles.push({ x: center + rightWidth * .31, width: Math.min(rightWidth * .21, 36 * scale), height: height * .12 });
+    }
+    ridges.push({ start: center - leftWidth, end: center + rightWidth, center, height, obstacles });
   }
   return ridges;
 }
