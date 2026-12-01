@@ -38,6 +38,7 @@ test('review controls pin the same whole-song checkpoints and reject invalid wor
   assert.throws(() => parseReviewArgs(['--out', 'x', '--wat']), /unknown/);
   const comparison = parseReviewArgs(['--out', 'x', '--before', 'source', '--before-touring']);
   assert.equal(comparison.beforeTouring, true, 'a ridge-only comparison must keep the before cast and camera');
+  assert.equal(parseReviewArgs(['--out', 'x', '--valley-features']).valleyFeatures, true);
 });
 
 test('DEM request evidence distinguishes generated geography from renderer code and metadata', () => {
@@ -100,4 +101,22 @@ test('review accepts the selected pinned range and rejects stale identity or ext
     run.skylineRequests.push('/src/world/terrain/ranges/another.js');
     assert.match(reviewProblems(run).join(' '), /skyline payloads/);
   }
+});
+
+test('the valley review verifies two profiles, route alignment, sky ridge and both riders on deck', () => {
+  const source = '/src/world/terrain/pendOreilleValley.js';
+  const frame = { timeMs: 10000, actualTimeMs: 10000, actors: { midio: true, broshi: true, midasus: true },
+    backdrop: { id: 'pend-oreille-valley', sourceChecksum: '3361ba02af8e1da99840660d83f06ce1529dcef079a18323a18e1f5ef3d742bd',
+      samples: 120, farSamples: 120, routePositionM: 200, stripSets: 0 },
+    dancingRidge: { placement: 'sky', resolution: 'output', extraCanvasBytes: 0 }, reflection: { drawn: true },
+    valley: { routePositionM: 200, progress: .5, rise: 0, crossing: { name: 'A Creek', kind: 'raft', deckY: 640, x: 420, width: 102,
+      riders: { midio: { x: 450, y: 640, lift: 0 }, broshi: { x: 390, y: 640, lift: 0 } } } } };
+  const run = { mode: 'target', frames: [frame], skylineRequests: [source], requireFullResolutionRidge: true,
+    valleyCheckpoints: [{ timeMs: 10000, kind: 'raft', phase: 'cross' }] };
+  assert.deepEqual(reviewProblems(run), []);
+  frame.backdrop.routePositionM += 2;
+  frame.valley.crossing.riders.broshi.y += 5;
+  frame.dancingRidge.placement = undefined;
+  frame.reflection.drawn = false;
+  assert.match(reviewProblems(run).join('\n'), /route position[\s\S]*sky ridge[\s\S]*reflection[\s\S]*unseated performer at the raft crossing/);
 });

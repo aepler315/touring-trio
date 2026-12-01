@@ -32,8 +32,13 @@ export class TrioCastRenderer {
     const projected = sim.touringTrio && Number.isFinite(presentation?.worldX);
     if (projected) pose.worldX = presentation.worldX;
     const supportAt = x => trio.ground.heightAt(pose.worldX + x - trio.originX);
-    const midioShift = projected ? supportAt(m.screenX) - m.groundY : 0;
-    const broshiShift = projected ? supportAt(b.renderX) - b.groundY : 0;
+    const riders = projected ? trio.valleyRiders?.(pose.worldX, sim.heardTimeMs) : null;
+    const midioDx = riders ? riders.midio.x - m.screenX : 0;
+    const broshiDx = riders ? riders.broshi.x - b.renderX : 0;
+    const midioShift = riders ? riders.midio.y - riders.midio.lift - pose.midioY
+      : projected ? supportAt(m.screenX) - m.groundY : 0;
+    const broshiShift = riders ? riders.broshi.y - riders.broshi.lift - (b.groundY - b.hopY)
+      : projected ? supportAt(b.renderX) - b.groundY : 0;
     const perf = sim.perf || null;
     const biomes = sim.biomes || null;
     const light = (biomes && (biomes._groundLight || biomes.light)) || null;
@@ -61,18 +66,20 @@ export class TrioCastRenderer {
     // a render-only ground interpolation must never leave a body floating.
     ctx.save();
     try {
-      if (broshiShift) ctx.translate(0, broshiShift);
       if (shadows && b.burrow.depth <= 0.02) {
-        this._drawContactShadow(ctx, contactShadow(b.renderX, b.groundY, b.hopY, b.shadowWidthPx, light, shadowStrength));
+        this._drawContactShadow(ctx, contactShadow(b.renderX + broshiDx, riders?.broshi.y ?? b.groundY + broshiShift,
+          riders?.broshi.lift ?? b.hopY, b.shadowWidthPx, light, shadowStrength));
       }
+      if (broshiDx || broshiShift) ctx.translate(broshiDx, broshiShift);
       b.draw(ctx, pose, broshiLights, 1);
     } finally { ctx.restore(); }
     const beat = sim.songBeat.snapshotAt(sim.heardTimeMs);
     // trio.gaze: what his wandering has him looking at (TrioWander).
     ctx.save();
     try {
-      if (midioShift) ctx.translate(0, midioShift);
-      if (shadows) this._drawContactShadow(ctx, contactShadow(m.screenX, m.groundY, m.y, m.halfWidth * 2, light, shadowStrength));
+      if (shadows) this._drawContactShadow(ctx, contactShadow(m.screenX + midioDx, riders?.midio.y ?? m.groundY + midioShift,
+        riders?.midio.lift ?? m.y, m.halfWidth * 2, light, shadowStrength));
+      if (midioDx || midioShift) ctx.translate(midioDx, midioShift);
       this._drawMidio(ctx, pose, trio.performer, trio.clockMs / 1000, 0, null, MIDIO_IDENTITY_HUE, trio.ensemble, midioLights, 1, trio.gaze,
         beat.freeTime ? null : beat.phase01);
     } finally { ctx.restore(); }

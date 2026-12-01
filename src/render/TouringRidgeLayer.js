@@ -36,6 +36,13 @@ export function prepareTouringRidgeLayer(viewport, stage, geom, music, nativeSca
     colors: Object.freeze({ baseColor: music.baseColor, airColor: music.airColor, night01: music.night01 ?? 0 }), timeMs: music.timeMs });
 }
 
+export function prepareTouringSkyRidgeLayer(viewport, stage, music) {
+  const { pts } = touringDancingRidgeGeometry(viewport, { ...music, sky: true });
+  return Object.freeze({ viewport: Object.freeze({ ...viewport }), stage: Object.freeze({ ...stage }),
+    sky: true, pts: freezePoints(pts), timeMs: music.timeMs,
+    colors: Object.freeze({ sky: true, baseColor: music.baseColor, airColor: music.airColor, night01: music.night01 ?? 0 }) });
+}
+
 // Called inside the native range's land clip, after the snowpack and before
 // the foot shadow and opaque foothills. Those features keep their exact pixel raster.
 export function cutTouringRidgeWindow(ctx, frame) {
@@ -47,8 +54,8 @@ export function cutTouringRidgeWindow(ctx, frame) {
   } finally { ctx.restore(); }
 }
 
-// Behind the native near features, on the output canvas. Matching undercolor
-// fills the widened cut without a sky halo; no extra bitmap or scene rerender.
+// Paint the retained geometry at destination resolution. The older range's
+// ridge fills its cut under the near features. The valley's sky ridge has no cut.
 export function drawTouringRidgeLayer(ctx, fit, frame) {
   if (!frame || ![fit?.x, fit?.y, fit?.width, fit?.height].every(Number.isFinite)
     || !(fit.width > 0 && fit.height > 0)) return false;
@@ -62,19 +69,21 @@ export function drawTouringRidgeLayer(ctx, fit, frame) {
       fit.x - (viewport.width - stage.width) / 2 * sx,
       fit.y - (viewport.height - stage.height) / 2 * sy);
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
-    bandPath(ctx, frame.land, frame.shoreline); ctx.clip();
-    // Extend the matching underpaint one source pixel beyond the cut so
-    // antialiased native cut boundaries never reveal the sky beneath them.
-    bandPath(ctx, frame.window, frame.shoreline, -frame.nativeCellY);
-    ctx.fillStyle = frame.baseFill; ctx.fill();
-    if (frame.snow) {
-      ctx.beginPath();
-      frame.snow.forEach((p, i) => { if (i === 0) ctx.moveTo(p.x, p.top); else ctx.lineTo(p.x, p.top); });
-      for (let i = frame.snow.length - 1; i >= 0; i--) ctx.lineTo(frame.snow[i].x, frame.snow[i].y);
-      ctx.closePath(); ctx.fillStyle = frame.snowColor; ctx.fill();
+    if (!frame.sky) {
+      bandPath(ctx, frame.land, frame.shoreline); ctx.clip();
+      // Match the underpaint one source pixel beyond the antialiased cut.
+      bandPath(ctx, frame.window, frame.shoreline, -frame.nativeCellY);
+      ctx.fillStyle = frame.baseFill; ctx.fill();
+      if (frame.snow) {
+        ctx.beginPath();
+        frame.snow.forEach((p, i) => { if (i === 0) ctx.moveTo(p.x, p.top); else ctx.lineTo(p.x, p.top); });
+        for (let i = frame.snow.length - 1; i >= 0; i--) ctx.lineTo(frame.snow[i].x, frame.snow[i].y);
+        ctx.closePath(); ctx.fillStyle = frame.snowColor; ctx.fill();
+      }
     }
     paintTouringDancingRidge(ctx, viewport, frame.pts, frame.colors);
   } finally { ctx.restore(); }
   return { drawn: true, resolution: 'output', samples: frame.pts.length, timeMs: frame.timeMs,
-    outputWidth: fit.width, outputHeight: fit.height, extraCanvasBytes: 0 };
+    outputWidth: fit.width, outputHeight: fit.height, extraCanvasBytes: 0,
+    ...(frame.sky ? { placement: 'sky' } : {}) };
 }

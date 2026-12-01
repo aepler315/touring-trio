@@ -1579,9 +1579,8 @@ function offerWorldsThenStart(data, extra = {}) {
       if (data.terrainProvisional) { delete data.terrain; delete data.terrainProvisional; }
     }
     pendingWorldStart = { data, extra, features, seed, profile, provisional };
-    // The song's real mountain range (RangeLibrary): matched and loaded in
-    // the background. Kept on the song's data so it survives the rebuilds a
-    // song goes through (seek, replay, export).
+    // Keep the offline valley and the song's light cast across seek, replay
+    // and export rebuilds.
     const pendingForRange = pendingWorldStart;
     const exporting = !!(extra.exportMode || readBulkExportFromUrl());
     const signature = dualSummitsSelection({ durationMs: data.durationMs, sourceSha256: data.sourceSha256 });
@@ -1592,7 +1591,7 @@ function offerWorldsThenStart(data, extra = {}) {
     const terrainToken = data.terrainToken = {};
     pendingForRange.terrainReady = prepareTouringTerrain(() => prepareSongTerrain(profile, seed, undefined,
       { ...(exporting ? { songRangeWaitMs: Infinity } : {}), signature }), touringSceneEnabled(), undefined, seed,
-      songprintOf(data), exporting ? { printWaitMs: Infinity } : undefined).then((terrain) => {
+      songprintOf(data), { valley: true, ...(exporting ? { printWaitMs: Infinity } : {}) }).then((terrain) => {
       withSignatureSource(terrain, data);
       // A timed-out touring source stays procedural for this timeline's
       // seeks/replay/export. A late download must not change the picture.
@@ -2901,8 +2900,8 @@ async function loadAudioFiles(files, { selection = null, sourceMetadata = null, 
     // Settled either way; a cancelled analysis is not an error.
     analysis.catch(() => {});
     // The song's Songprint, measured over the whole decoded recording in a
-    // worker while the analysis runs: it picks the touring backdrop's range,
-    // framing and light (TouringRangeCatalog.js). Whole-song from the start,
+    // worker while the analysis runs: it sets the valley's light cast.
+    // Whole-song from the start,
     // so an opening's provisional look already has the song's backdrop.
     const songprintReady = songprintOffThread(audioBuffer, { signal });
     // Fingerprint the song and look it up in the analysis cache. A hit is the
@@ -4120,7 +4119,7 @@ function adoptWholeSongIdentity(data) {
   const { seed, songProfile: profile } = identity;
   const signature = dualSummitsSelection({ durationMs: data.durationMs, sourceSha256: data.sourceSha256 });
   const terrain = prepareTouringTerrain(() => prepareSongTerrain(profile, seed, undefined, { songRangeWaitMs: IDENTITY_SONG_RANGE_WAIT_MS, signature }),
-    touringSceneEnabled(), undefined, seed, songprintOf(data))
+    touringSceneEnabled(), undefined, seed, songprintOf(data), { valley: true })
     .then((t) => withSignatureSource(t, data))
     .catch((err) => {
       console.warn('[identity] terrain for the whole-song identity failed; using the stand-in', err);

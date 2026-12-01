@@ -8,19 +8,18 @@ pan horizontally behind them. Geography is welcome as backdrop material; it must
 not turn the product back into a landscape viewer. The water-level side view stays
 fixed, and heard time controls horizontal travel. Keep scenery and physical support
 separate, while using one shared support curve for bodies and the foreground mesh.
-The musical Dancing Ridge is also output-resolution; real mountain silhouettes,
-their snowpack and foothills remain pixelated. Preserve the foothills' occlusion
-and the completed ridge's water reflection; see [the ridge layer](docs/touring-trio-full-resolution-ridge.md)
-and [ridge, needles and snow](docs/touring-trio-ridge-snow.md). Spur wedges and
-per-station facets are no longer painted.
-The current background pans a song-selected baked real-range skyline in the pixel pass,
-with procedural scenery only on failed or late loading. It prepares no DEM or
-terrain GPU scene and allocates no mountain strip bitmaps for the real backdrop. `touringScene=0` is an inherited engineering comparison, not another product
-mode to promote. Historical statements below about retired performers or geography
-describe the parent Midio Pixel mode, not Touring Trio's scope.
-Selection and finite traversal are retained on the song timeline; see
-[range variety](docs/touring-trio-range-variety.md). The unseeded Teton loader
-remains an engineering reference, not the source for every track.
+The active route follows the west bank of the Pend Oreille River at Box Canyon
+Reservoir. Two baked, pixelated skylines look across the water from the opposite
+ridge. Heard song time drives one finite bank traversal, registered to the
+panorama. The physical platform opens at mapped creek mouths and rises over
+mapped spurs. Retain the shared bank support, boat deck contact, and the
+output-resolution Dancing Ridge above the geographic layers, reflected in the
+water. See [the Pend Oreille pilot](docs/touring-trio-pend-oreille.md).
+Procedural scenery covers failed or late loading. The active route prepares no
+DEM or terrain GPU scene and allocates no mountain strip bitmaps. The earlier
+song-selected range catalog and unseeded Teton loader remain engineering
+references. Historical statements below about retired performers or geography
+describe the parent Midio Pixel mode.
 
 See [the source comparison](docs/touring-trio-lineage.md) and
 [the trio-first correction](docs/touring-trio-focus.md) and

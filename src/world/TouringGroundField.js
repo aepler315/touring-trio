@@ -5,7 +5,15 @@ import { GroundField } from './GroundField.js';
 // linear spans: smoothing only the picture would leave the bodies off the floor.
 // The legacy landscape ground keeps its original bar-shaped physics.
 export class TouringGroundField extends GroundField {
+  constructor(baseGroundY, options = {}) {
+    super(baseGroundY, options);
+    this.valleyRoute = options.valleyRoute ?? null;
+  }
+
+  valleyFeatures(left, right) { return this.valleyRoute?.features(left, right) ?? null; }
+
   heightAt(worldX) {
+    if (this.valleyRoute) return this.valleyRoute.heightAt(worldX);
     const samples = this.slices;
     if (!samples.length) return this.baseGroundY;
     const half = this.sliceWidth / 2;
@@ -22,6 +30,7 @@ export class TouringGroundField extends GroundField {
 
   /** Exact world-space polyline shared with output-resolution stage drawing. */
   supportPoints(left, right) {
+    if (this.valleyRoute) return this.valleyRoute.supportPoints(left, right);
     const points = [{ x: left, y: this.heightAt(left) }];
     for (const slice of this.slices) {
       const x = slice.worldXStart + this.sliceWidth / 2;

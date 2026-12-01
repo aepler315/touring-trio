@@ -14,15 +14,19 @@ import { TOURING_RANGES } from '../src/world/TouringRangeCatalog.js';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const REVIEW_TIMES_MS = Object.freeze([8000, 64000, 180000, 340000, 500000]);
 const DEFAULT_AUDIO = 'C:/Users/aeple/midio-dual-summits/.smoke/dual-summits-after-final/classicPlus/review-audio/audio.wav';
+const VALLEY_ID = 'pend-oreille-valley';
+const VALLEY_SKYLINE_PATH = '/src/world/terrain/pendOreilleValley.js';
+const VALLEY_DEM_SHA256 = '3361ba02af8e1da99840660d83f06ce1529dcef079a18323a18e1f5ef3d742bd';
 
 export function parseReviewArgs(argv) {
   if (argv.length === 1 && ['--help', '-h'].includes(argv[0])) return { help: true };
   const args = { source: root, audio: DEFAULT_AUDIO, times: [...REVIEW_TIMES_MS], width: 1280, height: 720,
-    grid: 'classicPlus', seed: 315, quality: 0, hardware: false, beforeTouring: false };
+    grid: 'classicPlus', seed: 315, quality: 0, hardware: false, beforeTouring: false, valleyFeatures: false };
   const keys = new Set(['out', 'source', 'before', 'audio', 'times', 'width', 'height', 'grid', 'seed', 'quality', 'browser']);
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--hardware-gpu') { args.hardware = true; continue; }
     if (argv[i] === '--before-touring') { args.beforeTouring = true; continue; }
+    if (argv[i] === '--valley-features') { args.valleyFeatures = true; continue; }
     const key = argv[i].slice(2);
     if (!argv[i].startsWith('--') || !keys.has(key)) throw new Error(`unknown argument ${argv[i]}`);
     if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw new Error(`missing value for ${argv[i]}`);
@@ -49,6 +53,7 @@ export function isTerrainPayload(url) {
   if (name === '/src/world/terrain/ranges/shapes.js'
     || /^\/src\/assets\/range\/v2\/voxel\/[^/]+\.v2\.js$/.test(name)) return false;
   return name.startsWith('/src/assets/range/v2/')
+    || name === VALLEY_SKYLINE_PATH
     || name === '/src/world/terrain/tetonsFrontData.js'
     || /^\/src\/world\/terrain\/ranges\/(?!index\.js$)[^/]+\.(js|json)$/.test(name);
 }
@@ -59,6 +64,37 @@ export function summarizeOperations(counters) {
   return { sceneDraws: sum('draws'), triangles: sum('triangles'), glReadbacks: sum('readbacks'),
     textureUploads: sum('textureUploads'), bufferUploads: sum('bufferUploads'),
     presenter: counters.presenter || {}, canvas2d: counters.canvas2d || {}, waits: counters.waits || {} };
+}
+
+const skylinePath = id => id === VALLEY_ID ? VALLEY_SKYLINE_PATH : `/src/world/terrain/ranges/${id}.js`;
+
+function reviewValleyFrame(frame, run, at, problems) {
+  const { backdrop, valley, reflection, dancingRidge } = frame;
+  if (!(backdrop.samples >= 2 && backdrop.farSamples >= 2)) problems.push(`missing geographic silhouette at ${at}`);
+  if (![valley?.routePositionM, backdrop.routePositionM].every(Number.isFinite)
+    || Math.abs(valley.routePositionM - backdrop.routePositionM) > 1e-4) {
+    problems.push(`mismatched bank and backdrop route position at ${at}`);
+  }
+  if (dancingRidge?.placement !== 'sky') problems.push(`missing sky ridge at ${at}`);
+  if (!reflection?.drawn) problems.push(`missing completed scenery reflection at ${at}`);
+  const expected = run.valleyCheckpoints?.find(point => point.timeMs === frame.timeMs);
+  if (!expected) return;
+  if (expected.phase === 'climb') {
+    if (!(valley?.rise > 20)) problems.push(`the bank does not rise at the spur checkpoint at ${at}`);
+    return;
+  }
+  const crossing = valley?.crossing;
+  const riders = [crossing?.riders?.midio, crossing?.riders?.broshi];
+  if (crossing?.kind !== expected.kind || (expected.name && crossing.name !== expected.name)) {
+    problems.push(`missing ${expected.kind} at ${at}`);
+  } else if (expected.phase === 'cross') {
+    if (!riders.every(rider => rider && Math.abs(rider.y - crossing.deckY) < 1e-4
+      && Math.abs(rider.x - crossing.x) < crossing.width * .5 && rider.lift === 0)) {
+      problems.push(`unseated performer at the ${expected.kind} crossing at ${at}`);
+    }
+  } else if (!riders.every(rider => rider?.lift > 8)) {
+    problems.push(`missing jump during ${expected.phase} at ${at}`);
+  }
 }
 
 export function reviewProblems(run) {
@@ -72,9 +108,12 @@ export function reviewProblems(run) {
       if (frame.midioBounds && !frame.midioBounds.visible) problems.push(`rendered Midio is offscreen or invalid at ${at}`);
       for (const name of ['midio', 'midasus', 'broshi']) if (!frame.actors?.[name]) problems.push(`missing ${name} draw at ${at}`);
       if (frame.terrainProfiles || frame.songTerrain) problems.push(`real terrain profiles instantiated at ${at}`);
-      const source = TOURING_RANGES.find(range => range.id === frame.backdrop?.id);
+      const valley = frame.backdrop?.id === VALLEY_ID;
+      const source = valley ? { sourceChecksum: VALLEY_DEM_SHA256 } : TOURING_RANGES.find(range => range.id === frame.backdrop?.id);
       if (!source) problems.push(`missing real range backdrop at ${at}`);
       else if (frame.backdrop.sourceChecksum !== source.sourceChecksum) problems.push(`unverified range source at ${at}`);
+      if (run.expectValley && !valley) problems.push(`missing Pend Oreille valley at ${at}`);
+      if (valley) reviewValleyFrame(frame, run, at, problems);
       if (frame.backdrop?.stripSets) problems.push(`unused mountain strip bitmaps at ${at}`);
       if (run.requireFullResolutionRidge && (frame.dancingRidge?.resolution !== 'output'
         || frame.dancingRidge?.extraCanvasBytes !== 0)) problems.push(`Dancing Ridge is not a direct output layer at ${at}`);
@@ -83,13 +122,35 @@ export function reviewProblems(run) {
     if (r && (r.overcommits || r.liveBytes + r.pendingBytes > r.budgetBytes)) problems.push(`graphics overcommit at ${at}`);
   }
   if (run.mode === 'target' && run.skylineRequests?.length) {
-    const expected = new Set((run.frames || []).map(frame => `/src/world/terrain/ranges/${frame.backdrop?.id}.js`));
+    const expected = new Set((run.frames || []).map(frame => skylinePath(frame.backdrop?.id)));
     if (expected.size !== 1 || run.skylineRequests.length !== 1 || !expected.has(run.skylineRequests[0])) {
       problems.push('unexpected or duplicate skyline payloads');
     }
   }
   for (const seek of run.seekChecks || []) if (!seek.equalPixels || !seek.equalState) problems.push(`nondeterministic cold seek at ${seek.timeMs} ms`);
   return problems;
+}
+
+async function valleyCheckpoints(page) {
+  return page.evaluate(() => {
+    const { sim } = window.__SMW;
+    const route = sim.touringRoute;
+    if (!route) return [];
+    const timeAt = x => Math.round(x / route.length * route.durationMs);
+    const checkpoints = [];
+    for (const kind of ['raft', 'houseboat']) {
+      const creek = route.creeks.filter(creek => creek.kind === kind).sort((a, b) => b.width - a.width)[0];
+      if (!creek) continue;
+      const { board, depart, arrive, leave } = route.crossingAt(creek.center, timeAt(creek.center), sim.trio.originX);
+      const add = (phase, x) => checkpoints.push({ timeMs: timeAt(x), phase, name: creek.name, kind });
+      if (kind === 'raft') add('boarding', (board + depart) / 2);
+      add('cross', creek.center);
+      if (kind === 'raft') add('landing', (arrive + leave) / 2);
+    }
+    const spur = [...route.ridges].sort((a, b) => b.height - a.height)[0];
+    if (spur) checkpoints.push({ timeMs: timeAt(spur.obstacles[0]?.x ?? spur.center), phase: 'climb' });
+    return checkpoints;
+  });
 }
 
 function entryUrl(url, args, mode) {
@@ -175,6 +236,18 @@ async function captureFrame(page, timeMs, args) {
     const sim = smw.sim, mgr = sim.biomes;
     const draw = cast?.lastDraw;
     const sky = mgr.touringSkyDraw || mgr._touringSkyDraw;
+    const source = mgr.touringBackdrop;
+    const route = sim.touringRoute;
+    const renderedWorldX = actorView?.presentation?.worldX ?? sim.worldX;
+    const progress = route?.progressAt(renderedWorldX);
+    const heardTime = sim.heardTimeMs ?? sim.timeMs;
+    const crossing = sim.trio?.valleyCrossing?.(renderedWorldX, heardTime);
+    const valley = route ? { worldX: renderedWorldX, progress, routePositionM: progress * source.valley.routeLengthM,
+      rise: route.baseGroundY - route.heightAt(renderedWorldX), crossing: crossing ? {
+        name: crossing.creek.name, kind: crossing.kind, progress: crossing.progress,
+        x: crossing.x, width: crossing.width, deckY: crossing.deckY,
+        riders: sim.trio.valleyRiders(renderedWorldX, heardTime),
+      } : null } : null;
     const currentSkyDraw = !!sky?.midasus && Math.abs(sky.timeMs - (sim.heardTimeMs ?? sim.timeMs)) < 1;
     const actors = { midio: !!draw?.midio, broshi: !!draw?.broshi,
       midasus: !!draw?.midasus || !!draw?.voyageActive && currentSkyDraw,
@@ -221,8 +294,11 @@ async function captureFrame(page, timeMs, args) {
     return { timeMs, actualTimeMs: clock.timeMs, redrawWallMs, operations, actors, midioBounds,
       terrainProfiles: Object.keys(mgr.terrainProfiles || {}).length, songTerrain: !!mgr.songTerrain,
       backdrop: mgr.touringRangeDraw ? { ...mgr.touringRangeDraw,
-        sourceChecksum: mgr.touringBackdrop?.sourceChecksum, sourceSamples: mgr.touringBackdrop?.units.length,
-        profileBytes: mgr.touringBackdrop?.units.byteLength, stripSets: mgr.strips.entries.size } : null,
+        sourceChecksum: source?.valley?.sourceChecksum ?? source?.sourceChecksum,
+        sourceSamples: source?.valley?.nearSkyline.length ?? source?.units?.length,
+        sourceFarSamples: source?.valley?.farSkyline.length ?? null,
+        profileBytes: source?.units?.byteLength ?? null, stripSets: mgr.strips.entries.size } : null,
+      valley, reflection: structuredClone(mgr.touringWaterDraw || null),
       nightSky: structuredClone(mgr.touringStarDraw || null),
       skySecrets: structuredClone(mgr.touringMessageDraw || null),
       dancingRidge: structuredClone(mgr.touringDancingDraw || null),
@@ -251,7 +327,8 @@ async function captureFrame(page, timeMs, args) {
 async function reviewSource(browser, source, mode, args, out, installCounters) {
   const snapshot = await snapshotSource(source);
   const server = await serveSnapshot(snapshot);
-  const run = { mode, source: path.resolve(source), sourceDigest: snapshot.digest,
+  const expectValley = mode === 'target' && args.valleyFeatures;
+  const run = { mode, source: path.resolve(source), sourceDigest: snapshot.digest, expectValley,
     requireFullResolutionRidge: mode === 'target',
     sceneMode: mode === 'target' || args.beforeTouring ? 'touring' : 'engineering-landscape',
     terrainRequests: [], skylineRequests: [], externalRequests: [], errors: [], frames: [], seekChecks: [],
@@ -269,7 +346,8 @@ async function reviewSource(browser, source, mode, args, out, installCounters) {
     const origin = new URL(server.url).origin;
     await context.route('**/*', route => {
       const url = new URL(route.request().url());
-      if (mode === 'target' && TOURING_RANGES.some(range => url.pathname === `/src/world/terrain/ranges/${range.id}.js`)) run.skylineRequests.push(url.pathname);
+      if (mode === 'target' && (url.pathname === VALLEY_SKYLINE_PATH
+        || TOURING_RANGES.some(range => url.pathname === skylinePath(range.id)))) run.skylineRequests.push(url.pathname);
       else if (isTerrainPayload(url.href)) run.terrainRequests.push(url.pathname);
       if (url.origin === origin || ['data:', 'blob:'].includes(url.protocol)) return route.continue();
       run.externalRequests.push(url.origin + url.pathname);
@@ -293,10 +371,14 @@ async function reviewSource(browser, source, mode, args, out, installCounters) {
     assert.equal(exportError, null, `audio/export preparation: ${exportError}`);
     const ready = await armExport(page, args);
     Object.assign(run, ready);
-    assert.ok(ready.durationMs >= Math.max(...args.times), `audio too short (${ready.durationMs} ms)`);
+    const checkpoints = expectValley ? await valleyCheckpoints(page) : [];
+    if (expectValley) assert.equal(checkpoints.length, 5, 'missing creek or spur review checkpoints');
+    run.valleyCheckpoints = checkpoints;
+    const times = [...new Set([...args.times, ...checkpoints.map(point => point.timeMs)])].sort((a, b) => a - b);
+    assert.ok(ready.durationMs >= Math.max(...times), `audio too short (${ready.durationMs} ms)`);
     const cdp = await context.newCDPSession(page);
     await cdp.send('Performance.enable');
-    for (const timeMs of args.times) {
+    for (const timeMs of times) {
       const frame = await captureFrame(page, timeMs, args);
       const bytes = Buffer.from(frame.pngData, 'base64'); delete frame.pngData;
       frame.sha256 = sha256(bytes); frame.png = `${mode}-${timeMs}.png`;
@@ -314,7 +396,8 @@ async function reviewSource(browser, source, mode, args, out, installCounters) {
     }
     // A later -> earlier -> later cold-rebuild sequence exercises backward
     // seek reconstruction. Each target is replayed from the same reset seed.
-    const seekTimes = [...new Set([args.times[Math.min(2, args.times.length - 1)], args.times[0]])];
+    const crossingSeek = checkpoints.find(point => point.kind === 'houseboat');
+    const seekTimes = [...new Set([crossingSeek?.timeMs ?? times[Math.min(2, times.length - 1)], times[0]])];
     for (const timeMs of modern ? seekTimes : []) {
       const attempts = [];
       for (let i = 0; i < 2; i++) {
@@ -340,7 +423,7 @@ async function reviewSource(browser, source, mode, args, out, installCounters) {
 export async function main(argv = process.argv.slice(2)) {
   const args = parseReviewArgs(argv);
   if (args.help) {
-    console.log('Usage: node tools/touring-trio-review.mjs --out NEW_DIR [--source CHECKOUT] [--before CHECKOUT --before-touring] [--audio WAV] [--times 8000,64000,180000,340000,500000] [--width 1280 --height 720] [--grid classicPlus] [--quality 0] [--seed 315] [--browser FILE] [--hardware-gpu]');
+    console.log('Usage: node tools/touring-trio-review.mjs --out NEW_DIR [--source CHECKOUT] [--before CHECKOUT --before-touring] [--audio WAV] [--times 8000,64000,180000,340000,500000] [--valley-features] [--width 1280 --height 720] [--grid classicPlus] [--quality 0] [--seed 315] [--browser FILE] [--hardware-gpu]');
     return;
   }
   const out = path.resolve(args.out);
