@@ -21,6 +21,7 @@ import { getWorld, resolveWorldId } from '../world/Worlds.js';
 import { FractureEngine } from '../world/FractureEngine.js';
 import { GroundField } from '../world/GroundField.js';
 import { TouringGroundField } from '../world/TouringGroundField.js';
+import { TouringValleyRoute } from '../world/TouringValleyRoute.js';
 import { PerfGovernor } from '../render/PerfGovernor.js';
 import { HighlightReel, highlightCandidatesFor } from '../render/HighlightReel.js';
 import { hashSeed } from '../utils/math.js';
@@ -132,8 +133,10 @@ export class Simulation {
     // are an opening analysis's, which stop short of the end (SongFinale.js).
     const partialAnalysis = analyzedThroughMs != null && analyzedThroughMs < (conductor.durationMs || 0) - 1;
     this.coda = new CodaDirector(conductor.durationMs || 0, partialAnalysis ? null : energyCurves);
+    this.touringRoute = this.touringTrio && touringBackdrop?.kind === 'pend-oreille-valley'
+      ? new TouringValleyRoute(touringBackdrop.valley, conductor.durationMs, this.stageW, this.stageAnchor.groundY) : null;
     this.groundField = new (this.touringTrio ? TouringGroundField : GroundField)(this.stageAnchor.groundY, {
-      conductor, durationMs: conductor.durationMs, songSeed,
+      conductor, durationMs: conductor.durationMs, songSeed, valleyRoute: this.touringRoute,
     });
 
     this.fire = new FireDirector();
@@ -165,6 +168,7 @@ export class Simulation {
       residency,
     });
     this.biomes.touringTrio = this.touringTrio;
+    this.biomes.touringRoute = this.touringRoute;
     this.rangeNarrative = compileLandscapeSources({ durationMs: conductor.durationMs,
       timeline: conductor.timeline, casting: this.casting });
     this.visualStyle = 'rendered';
@@ -388,7 +392,7 @@ export class Simulation {
     if (this.trio) {
       const camera = touringCameraAt(this.heardTimeMs, { width: this.stageW, height: this.stageH,
         speed: WORLD_SPEED_PX_S * this.paramBus.live.scrollSpeed });
-      this.worldX = camera.worldX;
+      this.worldX = this.touringRoute?.travelAt(this.heardTimeMs) ?? camera.worldX;
       this.stageAnchor.x = camera.originX;
     }
     this.groundField.update(nowMs, dtSec, this.worldX, this.energyCurves, this.calm.level, this.heardTimeMs);

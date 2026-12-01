@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPresentingRenderer } from '../src/render/PresentingRenderer.js';
+import { prepareTouringSkyRidgeLayer } from '../src/render/TouringRidgeLayer.js';
 
 const baseFill = '#31475b';
 function ridgeFrame(timeMs = 4567, fill = baseFill) {
@@ -80,6 +81,31 @@ test('resized capture redraws the retained ridge frame at destination resolution
     assert.equal(manager.touringDancingDraw?.outputHeight, 1080);
     assert.ok(events.some(e => e.label === 'capture' && e.color === baseFill));
     assert.equal(events.some(e => e.label === 'capture' && e.color === '#ff0000'), false);
+  } finally { renderer.dispose(); }
+});
+
+test('the valley sky ridge is drawn over the pixel silhouettes before the reflection and retained for export', () => {
+  const viewport = { width: 1408, height: 848 }, stage = { width: 1280, height: 720 };
+  const music = { timeMs: 4567, seed: 317, kick: .8, groove: .9, baseColor: '#405766', airColor: '#718c9c' };
+  const frame = prepareTouringSkyRidgeLayer(viewport, stage, music);
+  assert.ok(frame.pts.every(p => p.y < p.shoreY && p.shoreY < viewport.height * .28));
+  const calm = prepareTouringSkyRidgeLayer(viewport, stage, { ...music, kick: 0, groove: 0 });
+  assert.notDeepEqual(calm.pts, frame.pts);
+  const { renderer, sim, manager, events, surface } = fixture({ frame, cached: true });
+  try {
+    assert.equal(renderer.draw(sim, .5).presented, true);
+    const native = events.findLastIndex(e => e.op === 'image' && e.source === 'native-or-layer');
+    const ridge = events.findIndex((e, i) => i > native && e.label === 'output' && e.op === 'fill');
+    const reflection = events.findIndex(e => e.op === 'reflection');
+    assert.ok(native >= 0 && ridge > native && reflection > ridge);
+    assert.equal(manager.touringDancingDraw?.placement, 'sky');
+    assert.equal(manager.touringDancingDraw?.resolution, 'output');
+    const capture = renderer.getCaptureSource();
+    manager.touringRidgeFrame = prepareTouringSkyRidgeLayer(viewport, stage, { ...music, timeMs: 65000 });
+    const target = surface(1920, 1080, 'capture');
+    assert.equal(capture.drawCaptureFrame(target.getContext('2d'), 1920, 1080), true);
+    assert.equal(manager.touringDancingDraw?.timeMs, music.timeMs);
+    assert.equal(manager.touringDancingDraw?.outputWidth, 1920);
   } finally { renderer.dispose(); }
 });
 

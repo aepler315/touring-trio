@@ -27,7 +27,7 @@ function sourceHeightAt(crest, u) {
 // real range's skyline stays untouched behind it; no alternate DEM or tile.
 export function touringDancingRidgeGeometry(viewport, {
   timeMs = 0, worldX = 0, groove = 0, sustain = 0, kick = 0, bands = null,
-  shorelineYAt = null, sourceCrest = null, crestYAt = null, seed = 1,
+  shorelineYAt = null, sourceCrest = null, crestYAt = null, seed = 1, sky = false,
 } = {}) {
   const { width, height } = viewport;
   const scale = height / 720;
@@ -42,13 +42,15 @@ export function touringDancingRidgeGeometry(viewport, {
       + .17 * Math.sin(sourceX / 57 + 2.1 + phase * 2.17) + .10 * Math.sin(sourceX / 23 + .4 + phase * .71)
       + .045 * Math.sin(sourceX / 9.7 + phase * 3.13);
     const spectrum = bandAt(bands, sourceX / 290);
-    const mass = clamp01(.9 * clamp01(.5 + (broad - .5) * 1.8) + .1 * spectrum);
-    const shoreY = shorelineYAt ? shorelineYAt(u) : height * .585;
+    const mass = clamp01(.9 * clamp01(.5 + (broad - .5) * (sky ? .9 : 1.8)) + .1 * spectrum);
+    const shoreY = sky ? height * (.265 + .008 * Math.sin(u * 8.2 + phase))
+      : (shorelineYAt ? shorelineYAt(u) : height * .585);
     const sourceY = sourceHeightAt(sourceCrest, u);
     // The musical ridge has its own seeded relief. The measured skyline
     // only limits occlusion; copying its profile at 45% height made every
     // summit appear twice in the same scene.
-    const composedY = crestYAt ? crestYAt(u) : height * (.535 - .175 * mass);
+    const composedY = sky ? height * (.229 - .101 * mass)
+      : (crestYAt ? crestYAt(u) : height * (.535 - .175 * mass));
     const restingY = composedY;
     const aboveFoot = shoreY - restingY;
     const sharpen = .10 * clamp01(kick) * mass * mass + .06 * clamp01(sustain) * mass
@@ -69,35 +71,43 @@ export function touringDancingRidgeGeometry(viewport, {
 }
 
 export function drawTouringDancingRidge(ctx, viewport, {
-  baseColor = '#405766', airColor = '#718c9c', night01 = 0, ...music
+  baseColor = '#405766', airColor = '#718c9c', night01 = 0, sky = false, ...music
 } = {}) {
-  const { pts } = touringDancingRidgeGeometry(viewport, music);
-  paintTouringDancingRidge(ctx, viewport, pts, { baseColor, airColor, night01 });
-  return { samples: pts.length, timeMs: music.timeMs || 0 };
+  const { pts } = touringDancingRidgeGeometry(viewport, { ...music, sky });
+  paintTouringDancingRidge(ctx, viewport, pts, { baseColor, airColor, night01, sky });
+  return { samples: pts.length, timeMs: music.timeMs || 0, ...(sky ? { placement: 'sky' } : {}) };
 }
 
 // The output compositor paints the same frozen geometry directly at its fit.
-export function paintTouringDancingRidge(ctx, viewport, pts, { baseColor, airColor, night01 = 0 }) {
+export function paintTouringDancingRidge(ctx, viewport, pts, { baseColor, airColor, night01 = 0, sky = false }) {
   const night = Number.isFinite(night01) ? clamp01(night01) : 0;
   // Nearer snow stays a touch dimmer than the far snowpack, day and night.
   const capColor = hexLerp(hexLerp('#e2eaef', '#9db6cc', night * .7), airColor, .14);
-  // Nearer than the snowy far range: a darker, cooler body so it separates.
-  const base = hexLerp(hexLerp(baseColor, '#24434c', .5), airColor, .08);
+  const base = sky ? hexLerp(hexLerp('#728fad', '#506685', night), airColor, .32)
+    : hexLerp(hexLerp(baseColor, '#24434c', .5), airColor, .08);
   ctx.save();
   try {
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
-    const volume = ctx.createLinearGradient(0, viewport.height * .36, 0, viewport.height * .6);
-    volume.addColorStop(0, hexLerp(base, airColor, .12));
-    volume.addColorStop(1, hexLerp(base, '#0a1b27', .35));
+    const h = viewport.height;
+    const volume = ctx.createLinearGradient(0, h * (sky ? .1 : .36), 0, h * (sky ? .259 : .6));
+    if (sky) {
+      volume.addColorStop(0, `${base}dd`);
+      volume.addColorStop(.57, `${base}aa`);
+      volume.addColorStop(1, `${base}00`);
+    } else {
+      volume.addColorStop(0, hexLerp(base, airColor, .12));
+      volume.addColorStop(1, hexLerp(base, '#0a1b27', .35));
+    }
     ctx.fillStyle = volume;
     ctx.beginPath();
     pts.forEach((p, i) => { if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
     for (let i = pts.length - 1; i >= 0; i--) ctx.lineTo(pts[i].x, pts[i].shoreY);
     ctx.closePath(); ctx.fill();
     // Snow caps ride the dancing crest, so they move with every kick.
-    const caps = ridgeSnowCaps(viewport, pts);
+    const caps = ridgeSnowCaps(viewport, pts, sky);
     if (caps) {
+      if (sky) ctx.globalAlpha = .6;
       ctx.fillStyle = capColor;
       ctx.beginPath();
       caps.forEach((p, i) => { if (i === 0) ctx.moveTo(p.x, p.top); else ctx.lineTo(p.x, p.top); });
@@ -115,14 +125,14 @@ export function paintTouringDancingRidge(ctx, viewport, pts, { baseColor, airCol
 
 // Snow from the crest down to a fixed altitude band above the shore, with
 // a gently rolling edge, so the caps ride the dancing crest without teeth.
-export function ridgeSnowCaps(viewport, pts) {
+export function ridgeSnowCaps(viewport, pts, sky = false) {
   const h = viewport.height;
   let any = false;
   const caps = pts.map(p => {
     // Low-frequency in screen space: a per-sample term made a sawtooth.
     const u = p.x / h;
-    const line = h * (.465 + .016 * Math.sin(u * 7.3 + 1.3) + .008 * Math.sin(u * 17.9 + .4));
-    const y = Math.max(p.y, Math.min(line, p.y + h * .055));
+    const line = h * ((sky ? .174 : .465) + .016 * Math.sin(u * 7.3 + 1.3) + .008 * Math.sin(u * 17.9 + .4));
+    const y = Math.max(p.y, Math.min(line, p.y + h * (sky ? .024 : .055)));
     if (y > p.y + .5) any = true;
     return { x: p.x, top: p.y, y };
   });

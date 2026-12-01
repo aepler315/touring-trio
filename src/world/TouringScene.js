@@ -1,6 +1,8 @@
 // The trio owns the physical stage; pixel ranges are a backdrop. Its water-level eye
 // stays still; only horizontal song travel moves the depth layers.
 import { loadTouringRange, loadTouringRangeForSeed, loadTouringRangeForPrint } from './TouringRangeBackdrop.js';
+import { touringToneCast } from './TouringAtmosphere.js';
+import { isBackdropPrint } from '../audio/songprint/backdropPrint.js';
 
 // Always on: no setting, URL flag or saved preference can remove the trio.
 export function touringSceneEnabled() { return true; }
@@ -16,25 +18,32 @@ export function touringRangeMode(requested, enabled = touringSceneEnabled()) {
   return enabled ? { ...requested, mode: 'legacy', tour: null, shots: false, forcedViewId: null } : requested;
 }
 
-// `print` is the song's backdrop Songprint (or a promise of it). When there is
-// one, it picks the range, route and light; the seeded pick is the fallback for
-// audio Songprint cannot measure (silence) or a failed measurement. A live
-// start waits for a still-measuring print only PRINT_WAIT_MS (measuring takes
-// about 0.2s per minute of audio and starts with the analysis, so it is
-// normally done long before); an export waits for it.
+// A live start waits briefly for Songprint's light cast. Explicit range
+// callers also use the print to choose a route from the original catalog.
 export const PRINT_WAIT_MS = 2000;
 export async function prepareTouringTerrain(load, enabled = touringSceneEnabled(), loadBackdrop = loadTouringRange, seed = undefined,
-  print = null, { printWaitMs = PRINT_WAIT_MS } = {}) {
+  print = null, { printWaitMs = PRINT_WAIT_MS, valley = false } = {}) {
   if (!enabled) return load();
   try {
-    let touringBackdrop = null;
-    if (loadBackdrop === loadTouringRange && print) {
+    let measured = null;
+    const source = valley ? import('./terrain/pendOreilleValley.js').catch(() => null) : null;
+    if ((valley || loadBackdrop === loadTouringRange) && print) {
       const pending = Promise.resolve(print).catch(() => null);
-      const measured = Number.isFinite(printWaitMs)
+      measured = Number.isFinite(printWaitMs)
         ? await Promise.race([pending, new Promise(resolve => setTimeout(() => resolve(null), printWaitMs))])
         : await pending;
-      if (measured) touringBackdrop = await loadTouringRangeForPrint(measured);
     }
+    if (source) {
+      const data = (await source)?.PEND_OREILLE_VALLEY;
+      if (!data) return null;
+      const caption = Object.freeze({ rows: [{ label: 'Backdrop', name: data.caption }],
+        stats: 'West-bank route and opposite-ridge skyline · creek mouths and spurs enlarged for traversal',
+        credit: 'Terrain and hydrography: USGS 3DEP, NHD and NHDPlus HR' });
+      return { touringBackdrop: Object.freeze({ id: data.id, kind: 'pend-oreille-valley', valley: data,
+        caption, tone: isBackdropPrint(measured) ? touringToneCast(measured) : null }), allLoaded: true };
+    }
+    let touringBackdrop = null;
+    if (measured) touringBackdrop = await loadTouringRangeForPrint(measured);
     if (!touringBackdrop) {
       const loader = loadBackdrop === loadTouringRange && Number.isFinite(seed) ? loadTouringRangeForSeed : loadBackdrop;
       touringBackdrop = await loader(seed);

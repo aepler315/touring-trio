@@ -3,7 +3,7 @@ import { createTouringStarAtlas } from './TouringStarAtlas.js';
 import { TouringSkyMessages } from './TouringSkyMessages.js';
 import { paintTouringRidge, paintTouringSnow } from './TouringRidgePainter.js';
 import { drawTouringDancingRidge } from './TouringDancingRidge.js';
-import { prepareTouringRidgeLayer, cutTouringRidgeWindow } from '../render/TouringRidgeLayer.js';
+import { prepareTouringRidgeLayer, prepareTouringSkyRidgeLayer, cutTouringRidgeWindow } from '../render/TouringRidgeLayer.js';
 import { stormAt, drawStormSky, arrivingStorm } from './alpine/RangeStorm.js';
 import { ridgeAdvectionPxAt } from './RidgeMotionHistory.js';
 import { RidgeMotionHistory, createRidgeMusicSampler } from './RidgeMotionHistory.js';
@@ -65,8 +65,9 @@ import { islands, tsunamiSchedule, tsunamiActive, tsunamiProgress, tsunamiRowFra
 import { ConstellationWeaver } from './ConstellationWeaver.js';
 import { SpaceRidge } from './SpaceRidge.js';
 import { SkyEnsemble } from './SkyEnsemble.js';
-import { touringSceneEnabled } from './TouringScene.js';
+import { touringSceneEnabled, touringCameraAt } from './TouringScene.js';
 import { drawTouringRange } from './TouringRangeBackdrop.js';
+import { drawTouringValley } from './TouringValleyBackdrop.js';
 import { touringScenicProfile, touringWaterPalette } from './TouringAtmosphere.js';
 import { VoyagePhase, constellationLife01, afterglowLife01 } from '../sim/SkyVoyage.js';
 import { NearField, NEARFIELD_RATIO } from './NearField.js';
@@ -3382,33 +3383,47 @@ export class BiomeManager {
     const tint = ensureContrast(this._rotated(this.lerpCache.get(A.silhouette, B.silhouette, t)), skyHorizonNight, 0.14);
     if (this.touringBackdrop) {
       const ridge = this._ridgeEnvelope();
-      this.touringRangeDraw = drawTouringRange(ctx, canvas, this.touringBackdrop, {
-        timeMs: this.tSec * 1000, durationMs: this.durationMs,
+      const timeMs = this.tSec * 1000;
+      const music = {
+        timeMs, worldX, seed: this.songSeed, baseColor: tint, airColor: skyHorizonNight,
+        groove: ridge?.groove ?? this._danceGroove, sustain: ridge?.sustain ?? this._danceSustain,
+        kick: ridgeKickEnv(timeMs - this._danceKickMs - DANCE_LAYERS.L2.delaySec * 1000)
+          * this._danceKickAmp * (ridge?.kickMul ?? 1),
+        bands: this._eqSmoothed, night01: this._night01 ?? 0,
+      };
+      const stage = { width: this.w, height: this.h };
+      const backdropOptions = {
+        timeMs, durationMs: this.durationMs,
         baseColor: tint, airColor: skyHorizonNight, quality: this._perf?.level ?? 0,
         night01: this._night01, lightX: this.light?.x / canvas.width,
-        drawDancingRidge: (c, geom) => {
-          const shore = geom.shoreline;
-          const shorelineYAt = u => {
-            const p = u * (shore.length - 1), i = Math.floor(p), f = p - i;
-            return shore[i].y * (1 - f) + shore[Math.min(i + 1, shore.length - 1)].y * f;
-          };
-          const music = {
-            timeMs: this.tSec * 1000, worldX, seed: this.songSeed, baseColor: tint, airColor: skyHorizonNight,
-            groove: ridge?.groove ?? this._danceGroove, sustain: ridge?.sustain ?? this._danceSustain,
-            kick: ridgeKickEnv(this.tSec * 1000 - this._danceKickMs - DANCE_LAYERS.L2.delaySec * 1000)
-              * this._danceKickAmp * (ridge?.kickMul ?? 1),
-            bands: this._eqSmoothed, shorelineYAt, sourceCrest: geom.pts, night01: geom.night01 ?? this._night01 ?? 0,
-          };
-          const transform = c.getTransform?.();
-          const deferred = this.highResolutionTouringRidge && this.rangeSkyLayer?.drawLegacySky
-            ? prepareTouringRidgeLayer(canvas, { width: this.w, height: this.h }, geom, music,
-              transform ? Math.hypot(transform.c, transform.d) : 0) : null;
-          if (deferred) {
-            this.touringRidgeFrame = deferred;
-            cutTouringRidgeWindow(c, deferred);
-          } else this.touringDancingDraw = drawTouringDancingRidge(c, canvas, music);
-        },
-      });
+      };
+      if (this.touringBackdrop.kind === 'pend-oreille-valley') {
+        const progress = this.touringRoute?.progressAt(worldX) ?? timeMs / this.durationMs;
+        const anchorX = touringCameraAt(0, stage).originX + (canvas.width - stage.width) / 2;
+        this.touringRangeDraw = drawTouringValley(ctx, canvas, this.touringBackdrop, { ...backdropOptions, progress, anchorX });
+        if (this.highResolutionTouringRidge) this.touringRidgeFrame = prepareTouringSkyRidgeLayer(canvas, stage, music);
+        else this.touringDancingDraw = drawTouringDancingRidge(ctx, canvas, { ...music, sky: true });
+      } else {
+        this.touringRangeDraw = drawTouringRange(ctx, canvas, this.touringBackdrop, {
+          ...backdropOptions,
+          drawDancingRidge: (c, geom) => {
+            const shore = geom.shoreline;
+            const shorelineYAt = u => {
+              const p = u * (shore.length - 1), i = Math.floor(p), f = p - i;
+              return shore[i].y * (1 - f) + shore[Math.min(i + 1, shore.length - 1)].y * f;
+            };
+            const groundedMusic = { ...music, shorelineYAt, sourceCrest: geom.pts, night01: geom.night01 ?? music.night01 };
+            const transform = c.getTransform?.();
+            const deferred = this.highResolutionTouringRidge && this.rangeSkyLayer?.drawLegacySky
+              ? prepareTouringRidgeLayer(canvas, stage, geom, groundedMusic, transform ? Math.hypot(transform.c, transform.d) : 0)
+              : null;
+            if (deferred) {
+              this.touringRidgeFrame = deferred;
+              cutTouringRidgeWindow(c, deferred);
+            } else this.touringDancingDraw = drawTouringDancingRidge(c, canvas, groundedMusic);
+          },
+        });
+      }
       if (!skipShared) this._drawMidDepthLife(ctx, canvas, frame, { worldX, originX, phenomenaFull, particleMul, mandalaColor });
       this._drawFogBanks(ctx, canvas);
       return tint;

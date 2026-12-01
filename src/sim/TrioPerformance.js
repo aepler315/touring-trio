@@ -12,6 +12,7 @@ import { ExcursionDirector } from './ExcursionDirector.js';
 import { TouringGroundField } from '../world/TouringGroundField.js';
 import { TrioWander, TrioGaze } from './TrioWander.js';
 import { HypeDirector, slamAt } from './HypeDirector.js';
+import { clamp } from '../utils/math.js';
 
 const STEP = 1000 / 120;
 // Performer consumes this legacy scalar to choose its trick repertoire;
@@ -46,6 +47,7 @@ export class TrioPerformance {
     // The ground the world draws. Sharing it is what keeps the cast standing
     // on the drawn surface instead of a private copy beside it.
     this.sharedGround = ground;
+    this.valleyRoute = ground?.valleyRoute ?? null;
     this._lookB = { x: 0, y: 0 }; this._lookF = { x: 0, y: 0 };
     this.voyageEvents = { launched: false, landed: false };
     this.disposed = false;
@@ -92,7 +94,7 @@ export class TrioPerformance {
     this.energySlow = this.energyCurves?.globalEnergyNorm?.(startMs) || 0;
     this.clockMs = startMs;
     this._fixedTick = 0;
-    this.worldX = startMs * .22;
+    this.worldX = this.valleyRoute?.travelAt(startMs) ?? startMs * .22;
     this.midioWorldX = this.worldX + this.midio.screenX - this.originX;
   }
 
@@ -146,7 +148,7 @@ export class TrioPerformance {
 
   _step(nowMs, dt) {
     this.clockMs = nowMs;
-    this.worldX = nowMs * .22 * (this.paramBus.live.scrollSpeed || 1);
+    this.worldX = this.valleyRoute?.travelAt(nowMs) ?? nowMs * .22 * (this.paramBus.live.scrollSpeed || 1);
     this.jump.clearFrameFlags(); this.performer.clearFrameFlags();
     this.conductor.dispatchUpTo(nowMs);
     this._advanceNotes(nowMs, true);
@@ -197,6 +199,7 @@ export class TrioPerformance {
     this.broshi.update(nowMs, dt, this.midio, this.energyCurves, midioWorldX,
       this.groundY, this.calm.level, common, this.ground, this.particleMul ?? 1);
     this.broshi.groundY = this.groundAt(this.broshi.renderX);
+    if (this.valleyRoute) this._placeValleyRiders(nowMs);
     this.midasus.update(nowMs, dt, this.calm.level, { ...common, phase: this.ensemble.phase(2),
       x: common.midasusX, y: common.midasusY, broshiX: this.broshi.renderX, broshiY: this.broshi.groundY - this.broshi.hopY }, this.particleMul ?? 1);
     const voyage = this.midasus.voyage;
@@ -222,6 +225,42 @@ export class TrioPerformance {
   /** Ground height under screen x, on the ground the world draws. */
   groundAt(screenX) {
     return this.ground.heightAt(this.worldX + screenX - this.originX);
+  }
+
+  valleyCrossing(worldX, timeMs) {
+    return this.valleyRoute?.crossingAt(worldX, timeMs, this.originX) ?? null;
+  }
+
+  valleyRiders(worldX, timeMs) {
+    const land = this._valleyLandPose;
+    if (!land) return null;
+    const crossing = this.valleyCrossing(worldX, timeMs);
+    if (!crossing) {
+      const anchor = worldX - this.originX;
+      const midioX = this.valleyRoute.dryBankX(worldX, land.midioX + anchor);
+      const broshiX = this.valleyRoute.dryBankX(worldX, land.broshiX + anchor);
+      if (!this._valleyRiding && midioX === land.midioX + anchor && broshiX === land.broshiX + anchor) return null;
+      return { midio: { x: midioX - anchor, y: this.ground.heightAt(midioX), lift: land.midioLift },
+        broshi: { x: broshiX - anchor, y: this.ground.heightAt(broshiX), lift: land.broshiLift } };
+    }
+    const rider = (seat, x, lift) => this.valleyRoute.riderAt(crossing, seat, x, lift);
+    return { midio: rider(1, land.midioX, land.midioLift), broshi: rider(-1, land.broshiX, land.broshiLift) };
+  }
+
+  _placeValleyRiders(nowMs) {
+    const m = this.midio, b = this.broshi;
+    this._valleyLandPose = { midioX: m.screenX, midioLift: m.y, broshiX: b.renderX, broshiLift: b.hopY };
+    this._valleyRiding = false;
+    const riders = this.valleyRiders(this.worldX, nowMs);
+    if (riders) {
+      this._valleyRiding = true;
+      m.screenX = riders.midio.x; m.groundY = riders.midio.y; m.y = riders.midio.lift;
+      b.renderX = riders.broshi.x; b.groundY = riders.broshi.y; b.hopY = riders.broshi.lift;
+    } else {
+      const ahead = this.groundAt(m.screenX + 18), behind = this.groundAt(m.screenX - 18);
+      m.leanDeg += clamp((behind - ahead) * .6, -16, 16);
+    }
+    this.midioWorldX = this.worldX + m.screenX - this.originX;
   }
 
   pose() {

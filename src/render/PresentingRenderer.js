@@ -220,6 +220,7 @@ export class PresentingRenderer {
     // Retain this completed scenic frame for capture at another output size.
     // The sky cache can be requested before native scenery has prepared it.
     const touringRidgeFrame = manager?.highResolutionTouringRidge ? manager.touringRidgeFrame : null;
+    const skyRidge = touringRidgeFrame?.sky;
     const background = hybridSky && manager.rangeSkyLayer ? (ctx, fit) => {
       // This frame's sky layer, when the backdrop drew one for this exact
       // composite; otherwise (no water, a capture at another size) draw.
@@ -231,7 +232,7 @@ export class PresentingRenderer {
         try { ctx.drawImage(layer.canvas, fit.x - layer.x, fit.y - layer.y, fit.width, fit.height, fit.x, fit.y, fit.width, fit.height); } finally { ctx.restore(); }
         drawn = layer.drawn;
       } else drawn = drawOutputSky(ctx, manager, fit, this.canvas);
-      if (touringRidgeFrame) manager.touringDancingDraw = drawTouringRidgeLayer(ctx, fit, touringRidgeFrame);
+      if (touringRidgeFrame && !skyRidge) manager.touringDancingDraw = drawTouringRidgeLayer(ctx, fit, touringRidgeFrame);
       return drawn;
     } : null;
     // Deferred captions are painted after the water and post effects.
@@ -247,7 +248,9 @@ export class PresentingRenderer {
     const trioPresentation = trioForeground ? { worldX: sim.lerpState(alpha).worldX } : null;
     const foreground = trioForeground
       ? (ctx, fit) => drawTouringForeground(ctx, fit, sim, scene.trioCast, sim.perf?.particleMul ?? 1, trioPresentation) : null;
-    const post = (postEffects || foreground) ? (ctx, fit) => {
+    const post = (postEffects || foreground || skyRidge) ? (ctx, fit) => {
+      // The floating crest is part of the finished bank view the water reflects.
+      if (skyRidge) manager.touringDancingDraw = drawTouringRidgeLayer(ctx, fit, touringRidgeFrame);
       if (foreground) foreground(ctx, fit);
       if (postEffects) scene.drawDeferredPostEffects(ctx, fit);
     } : null;

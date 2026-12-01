@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { drawTouringValley, touringValleyGeometry } from '../src/world/TouringValleyBackdrop.js';
+
+const viewport = { width: 1408, height: 848 };
+const nearSkyline = Array.from({ length: 101 }, (_, i) => Math.sin(i * .23) * 4 + 8);
+const farSkyline = Array.from({ length: 101 }, (_, i) => Math.sin(i * .13) * 3 + 5);
+const valley = Object.freeze({ id: 'pend-oreille-valley', nearSkyline, farSkyline,
+  panStart01: .15, panEnd01: .85, routeLengthM: 27000 });
+
+test('both measured silhouettes traverse a finite panorama with the route center retained', () => {
+  const opening = touringValleyGeometry(valley, viewport, 0);
+  const middle = touringValleyGeometry(valley, viewport, .5);
+  const ending = touringValleyGeometry(valley, viewport, 1);
+  assert.equal(opening.center, .15);
+  assert.equal(middle.center, .5);
+  assert.equal(ending.center, .85);
+  assert.ok(Math.abs(opening.start) < 1e-12 && Math.abs(ending.end - 1) < 1e-12);
+  assert.deepEqual(touringValleyGeometry(valley, viewport, -1), opening);
+  assert.deepEqual(touringValleyGeometry(valley, viewport, 2), ending);
+  assert.deepEqual(touringValleyGeometry(valley, viewport, .5), middle);
+  assert.notDeepEqual(middle.near, ending.near);
+  assert.notDeepEqual(middle.far, ending.far);
+  assert.notDeepEqual(middle.near, middle.far);
+  assert.equal(opening.waterY, ending.waterY);
+  assert.ok(middle.near.length < 400);
+  assert.ok(middle.far.every(p => p.y > viewport.height * .28));
+});
+
+test('the baked route stays registered at the visible cast origin inside the overscan', () => {
+  const anchorX = .34 * 1280 + (viewport.width - 1280) / 2;
+  for (const progress of [0, .5, 1]) {
+    const { start, end, center } = touringValleyGeometry(valley, viewport, progress, anchorX);
+    const position = (center - start) / (end - start) * viewport.width;
+    assert.ok(Math.abs(position - anchorX) < 1e-8);
+    assert.ok(start >= 0 && end <= 1);
+  }
+});
+
+test('pastel distance, measured outline and foothills paint in depth order with a shared reflection shore', () => {
+  const calls = [];
+  const ctx = new Proxy({ createLinearGradient: () => ({ addColorStop() {} }),
+    fill() { calls.push({ style: this.fillStyle, alpha: this.globalAlpha }); } },
+  { get: (o, k) => k in o ? o[k] : () => {} });
+  const options = { timeMs: 37500, progress: .25, night01: .1 };
+  const checked = drawTouringValley(ctx, viewport, { kind: 'pend-oreille-valley', valley }, options);
+  const geom = touringValleyGeometry(valley, viewport, .25);
+  assert.equal(calls.length, 3);
+  assert.match(calls[0].style, /^#[0-9a-f]{6}$/);
+  assert.ok(typeof calls[1].style.addColorStop === 'function');
+  assert.match(calls[2].style, /^#[0-9a-f]{6}$/);
+  assert.ok(calls[0].alpha < calls[1].alpha, 'the distant layer blends with the sky');
+  assert.equal(checked.timeMs, 37500);
+  assert.equal(checked.routePositionM, 6750);
+  assert.equal(checked.waterY, geom.waterY);
+  assert.deepEqual(checked.shoreline, geom.shoreline);
+});
