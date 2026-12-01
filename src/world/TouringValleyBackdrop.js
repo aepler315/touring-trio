@@ -29,7 +29,9 @@ export function touringValleyGeometry(valley, { width, height }, routeProgress, 
   const window = Math.min(.202 * (width / height) / (1280 / 720), first / anchor, (1 - last) / (1 - anchor));
   const center = first + (last - first) * progress;
   const mid = (first + last) / 2;
-  const farCenter = mid + (center - mid) * .91;
+  // The far range divides the route translation; the foothills magnify it
+  // through a tighter lens, so both stay within the baked panorama.
+  const farCenter = mid + (center - mid) * .36;
   const start = center - anchor * window, end = start + window;
   const { lo, span } = angleDomain(valley);
   // Enlarge the surveyed relief above the fixed shore. The taller shoulders
@@ -42,8 +44,11 @@ export function touringValleyGeometry(valley, { width, height }, routeProgress, 
     const u = i / count, x = u * width;
     const delta = (u - anchor) * window;
     const station = center + delta;
+    const footStation = center + delta * .56;
     const nearAngle = (sampleAngle(valley.nearSkyline, station) - lo) / span;
     const farAngle = (sampleAngle(valley.farSkyline, farCenter + delta) - lo) / span;
+    const footAngle = (sampleAngle(valley.nearSkyline, footStation) - lo) / span;
+    const footFolds = .008 * Math.sin(footStation * 104) + .004 * Math.sin(footStation * 219 + 1.2);
     const shoulder = (2 * u - 1) ** 2;
     const nearY = height * (.466 - .056 * shoulder) - nearAngle * reliefPx;
     const farY = height * (.327 - .042 * shoulder) - farAngle * reliefPx * .63;
@@ -51,7 +56,7 @@ export function touringValleyGeometry(valley, { width, height }, routeProgress, 
     near.push({ x, y: nearY });
     far.push({ x, y: farY });
     shoreline.push({ x, y: shoreY });
-    foothills.push({ x, y: shoreY - height * (.013 + nearAngle * .059) });
+    foothills.push({ x, y: shoreY - height * (.028 + footAngle * .086 + footFolds) });
     if (farY < nearY) visibleFarSamples++;
   }
   return { near, far, foothills, shoreline, start, end, center, progress, waterY, reliefPx, visibleFarSamples };

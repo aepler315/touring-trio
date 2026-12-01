@@ -45,11 +45,12 @@ observer, smoothing small bank folds and adding 150 samples of context at both
 ends. Along each bearing, terrain is sampled every 40 m to 56 km. The near crest
 selects the highest apparent angle in the first 11 km past the far bank and
 the distant crest uses the terrain beyond it. Angles include Earth curvature.
-The renderer enlarges both crests above the fixed shoreline, raises their
-taller shoulders at the sides, and gives the far layer a slower pan with
-lower relief. A tighter horizontal panorama window keeps
-the track station registered to the trio's stage origin. The waterline and
-physical stage keep their fixed side-view framing.
+The renderer enlarges both crests above the fixed shoreline and raises their
+taller shoulders at the sides. The near skyline stays registered to the trio's
+stage origin, the far skyline travels at 36% of its speed, and a tighter view
+of the near survey makes the composed foothills travel about 1.8 times as fast.
+The foothills share the ridge's shoreline. The waterline and physical stage
+keep their fixed side-view framing.
 
 The sky, ridges, and stage draw glowing wireframe geometry directly onto the
 output canvas. Stars span the stage behind the translucent geographic ridges and
@@ -57,10 +58,13 @@ water. The Dancing Ridge spans the width above the geographic skyline. Its
 accordion folds hang from the moving crest and squeeze and swing with the music.
 Wireframe branches and leaf clusters drift along the sides of the visible frame
 with travel and sway with heard time.
-Reflections reuse the ridge paths under the shoreline and compress the high
-canopy into the water above the walking bank. The palette angle comes
-from Songprint's measured spectral tilt and curve, with cyan while the print is
-unavailable. The procedural fallback uses the same mesh and palette. See [the wireframe decision](decisions/0002-songprint-wireframe.md).
+Songprint's measured spectral tilt and curve set the color ranges for the far
+skyline, near skyline, foothills and Dancing Ridge. The distance has softer
+lines, and recording tone changes the spread between bands. The palette is
+cyan-based while the print is unavailable. Reflections reuse these same ridge
+paths and colors beneath the shoreline, and the water grid scrolls faster
+toward the viewer. The procedural fallback uses the same mesh and palette.
+See [the wireframe decision](decisions/0002-songprint-wireframe.md).
 
 The five foreground spurs come from prominence peaks in the elevation profile
 sampled 700, 1,200 and 1,700 m inland of the route. This represents the relief
