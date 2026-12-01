@@ -145,22 +145,36 @@ const canvas = document.getElementById('stage');
 const errorBannerEl = document.getElementById('errorBanner');
 const errorBannerTextEl = document.getElementById('errorBannerText');
 const errorBannerCloseEl = document.getElementById('errorBannerClose');
+const errorBannerRetryEl = document.getElementById('errorBannerRetry');
 let errorBannerTimer = null;
+let errorBannerRetry = null;
+function dismissErrorBanner() {
+  clearTimeout(errorBannerTimer);
+  errorBannerRetry = null;
+  errorBannerEl?.classList.add('hidden');
+}
 /** The one user-facing failure surface for this whole app -- replaces the
  *  five native alert() calls that used to dump raw exception text into a
- *  browser dialog. Auto-dismisses after a while but stays reachable via
- *  the close button; a second failure just restarts the timer/text rather
- *  than stacking banners. */
-function showErrorBanner(message) {
+ *  browser dialog. A retry stays available until dismissal or the next
+ *  audio choice. Other messages expire after a short delay. */
+function showErrorBanner(message, { retry = null, signal = null } = {}) {
   if (!errorBannerEl || !errorBannerTextEl) { window.alert(message); return; } // defensive: markup missing
   errorBannerTextEl.textContent = message;
   errorBannerEl.classList.remove('hidden');
   clearTimeout(errorBannerTimer);
-  errorBannerTimer = setTimeout(() => errorBannerEl.classList.add('hidden'), 9000);
+  errorBannerRetry = retry;
+  if (errorBannerRetryEl) errorBannerRetryEl.hidden = !retry;
+  if (!retry) errorBannerTimer = setTimeout(dismissErrorBanner, 9000);
+  else signal?.addEventListener('abort', () => {
+    if (errorBannerRetry === retry) dismissErrorBanner();
+  }, { once: true });
 }
-errorBannerCloseEl?.addEventListener('click', () => {
-  clearTimeout(errorBannerTimer);
-  errorBannerEl?.classList.add('hidden');
+errorBannerCloseEl?.addEventListener('click', dismissErrorBanner);
+errorBannerRetryEl?.addEventListener('click', () => {
+  const retry = errorBannerRetry;
+  if (!retry || trackNavigationLocked()) return;
+  dismissErrorBanner();
+  retry();
 });
 
 // Any failure that escapes every local try/catch still reaches the player
@@ -1270,9 +1284,13 @@ function updateFullscreenBtn() {
 if (fullscreenBtnEl) fullscreenBtnEl.addEventListener('click', () => toggleFullscreen());
 if (pauseBtnEl) pauseBtnEl.addEventListener('click', () => togglePause());
 
-function syncTrackNavigation() {
-  const blocked = !running || playbackPreparing || trackNavigationBusy || snapshotBusy || reelSaver.busy
+function trackNavigationLocked() {
+  return playbackPreparing || trackNavigationBusy || snapshotBusy || reelSaver.busy
     || videoExportSession.busy || bulkExportArmed || songRecorder?.recording || songRecorder?.finalizing || pendingCaptureOptions;
+}
+
+function syncTrackNavigation() {
+  const blocked = !running || trackNavigationLocked();
   const context = trackNavigationContext;
   let hasNext = false;
   if (context?.source === 'library' && context.root === musicLibrary.root) {
@@ -1307,12 +1325,17 @@ async function navigateTrack(direction) {
     if (index >= 0) plexTrack = context.tracks[index + offset] || null;
   }
   if (!libraryTrack && !plexTrack) { if (direction === 'previous') seekSong(0); return; }
+  await runTrackNavigation(() => libraryTrack
+    ? playLibraryTrack(libraryTrack, { continuationWorldId: DEFAULT_WORLD_ID, navigationDirection: direction })
+    : selectPlexTrack(plexTrack, { tracks: context.tracks, navigation: true }));
+}
+
+async function runTrackNavigation(changeTrack) {
+  if (trackNavigationLocked()) return;
   continuousPlayback.cancel(); unlockAudio();
   trackNavigationBusy = true; syncTrackNavigation();
-  try {
-    if (libraryTrack) await playLibraryTrack(libraryTrack, { continuationWorldId: DEFAULT_WORLD_ID, navigationDirection: direction });
-    else await selectPlexTrack(plexTrack, { tracks: context.tracks, navigation: true });
-  } catch (error) { showErrorBanner('Could not change tracks: ' + (error?.message || error)); }
+  try { await changeTrack(); }
+  catch (error) { showErrorBanner('Could not change tracks: ' + (error?.message || error)); }
   finally { trackNavigationBusy = false; syncTrackNavigation(); }
 }
 previousTrackBtnEl?.addEventListener('click', () => navigateTrack('previous'));
@@ -2717,6 +2740,11 @@ function beginAudioSelection(source, automaticTicket = null) {
   const ticket = audioSelections.begin(source);
   selectionExportSettings.set(ticket, exportSetup.snapshot());
   loadGen++;
+  // A song still waiting to start loses ownership as soon as another is chosen.
+  if (pendingWorldStart) {
+    pendingWorldStart = null;
+    progressEl.classList.add('hidden');
+  }
   // Keep an already playing song's whole-song analysis alive while a remote
   // choice downloads. The handoff to loadAudioFiles stops and aborts it.
   if (!(running && lastTimelineData === loadAudioFiles._preparedData)) loadAudioFiles._abortController?.abort();
@@ -5980,12 +6008,15 @@ async function selectPlexTrack(ratingKey, { tracks = null, navigation = false } 
   } catch (error) {
     if (!audioSelections.isCurrent(selection)) return;
     plexPanel.setLoading(error.message || 'Could not load this recording.', false);
-    if (navigation) showErrorBanner(error.message || 'Could not load the selected track.');
     plexRetry = { selection, ratingKey };
-    plexPanel.retry.hidden = false;
-    plexPanel.lastAction = () => {
-      if (plexRetry?.selection === selection && audioSelections.isCurrent(selection)) selectPlexTrack(ratingKey);
+    const retry = () => {
+      if (plexRetry?.selection !== selection || !audioSelections.isCurrent(selection)) return;
+      const select = () => selectPlexTrack(ratingKey, { tracks: queue, navigation });
+      return navigation ? runTrackNavigation(select) : select();
     };
+    plexPanel.retry.hidden = false;
+    plexPanel.lastAction = retry;
+    if (navigation) showErrorBanner(error.message || 'Could not load the selected track.', { retry, signal: selection.signal });
   }
 }
 async function initializePlex() {

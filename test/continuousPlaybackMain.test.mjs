@@ -29,7 +29,7 @@ test('a manual source selection cancels a pending automatic next song', () => {
     videoExportSession: { cancel() { cancelledExport++; } },
     audioSelections: { begin: source => ({ source }) }, selectionExportSettings: new WeakMap(),
     exportSetup: { snapshot: () => null }, loadGen: 0, running: false,
-    loadAudioFiles: {}, cancelUrlLoad() {},
+    loadAudioFiles: {}, pendingWorldStart: null, cancelUrlLoad() {},
   });
   context.beginAudioSelection('local');
   assert.equal(cancelled, 1);
@@ -72,6 +72,39 @@ test('an owned continuation keeps its world and skips the world picker', async (
   await new Promise(resolve => setTimeout(resolve, 5));
   assert.equal(played, 'trio');
   assert.equal(offered, 0);
+});
+
+test('choosing a remote track cancels the previous song waiting for terrain', async () => {
+  const audioSelections = createAudioSelection();
+  audioSelections.begin('local');
+  const played = [];
+  const progressClasses = new Set();
+  let resolveTerrain;
+  const context = production('offerWorldsThenStart', {
+    audioSelections, selectionExportSettings: new WeakMap(), exportSetup: { snapshot: () => null },
+    continuousPlayback: { cancel() {} }, loadGen: 0, running: false, loadAudioFiles: {}, cancelUrlLoad() {},
+    clearCustomWorld() {}, buildSongIdentity: data => data.songIdentity,
+    prepareTouringTerrain: () => new Promise(resolve => { resolveTerrain = resolve; }),
+    withSignatureSource: terrain => terrain, dualSummitsSelection, pendingWorldStart: null,
+    recordFitDiagnostic: () => null, lastFitDiagnostic: null, readBulkExportFromUrl: () => false,
+    BIOME_WAIT_MS: 1000, DEFAULT_WORLD_ID: 'trio', setTimeout() {},
+    showProgress() { progressClasses.delete('hidden'); },
+    progressEl: { classList: { add: name => progressClasses.add(name) } },
+    loaderEl: element(), hudEl: element(), rangeNavigationEl: null,
+    playSelectedWorld: id => played.push(id), console,
+  });
+  vm.runInContext(productionSource('beginAudioSelection'), context);
+  context.offerWorldsThenStart({ songIdentity: { seed: 4, songProfile: { watch: {} } } });
+  assert.ok(context.pendingWorldStart, 'the old song is waiting for terrain');
+
+  const replacement = context.beginAudioSelection('plex');
+  assert.equal(context.pendingWorldStart, null);
+  assert.ok(progressClasses.has('hidden'), 'the revoked landscape no longer appears to be preparing');
+  resolveTerrain(null);
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.deepEqual(played, [], 'the old song cannot start during the remote download');
+  assert.ok(audioSelections.isCurrent(replacement));
 });
 
 test('a folder change while a file opens cannot start a track from the old folder', async () => {

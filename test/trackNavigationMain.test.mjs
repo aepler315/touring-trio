@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { createAudioSelection } from '../src/audio/AudioSelection.js';
 import { PlaybackSequence } from '../src/library/PlaybackSequence.js';
 
 const main = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
@@ -28,7 +29,8 @@ function fixture(context = { source: 'library', key: 'b', root: null }) {
     selectPlexTrack: async (id, options) => events.push(['plex', id, options.tracks]),
     showErrorBanner: message => events.push(['error', message]),
   });
-  vm.runInContext(source('syncTrackNavigation') + source('navigateTrack'), c);
+  vm.runInContext(source('trackNavigationLocked') + source('syncTrackNavigation')
+    + source('navigateTrack') + source('runTrackNavigation'), c);
   return { c, events, previousTrackBtnEl, nextTrackBtnEl };
 }
 
@@ -105,17 +107,67 @@ test('local transport commits successful playback history only after file prepar
   assert.equal(c.trackNavigationContext.key, 'b');
 });
 
-test('failed Plex navigation reports outside the closed picker and preserves the current track', async () => {
-  const controller = new AbortController(), selection = { signal: controller.signal }, errors = [];
-  const c = vm.createContext({ beginAudioSelection: () => selection, plexSelection: null, plexRetry: null,
-    plexPanel: { setLoading() {}, retry: {} },
-    plexSource: { loadTrack: async () => { throw Error('Connection lost'); } },
-    audioSelections: { isCurrent: s => s === selection },
-    trackNavigationContext: { source: 'plex', key: 'a', tracks: ['a', 'b'] },
-    showErrorBanner: message => errors.push(message),
+function plexRetryFixture(tracks) {
+  const audioSelections = createAudioSelection(), errors = [], playback = [];
+  let attempts = 0;
+  const c = vm.createContext({ beginAudioSelection: audioSelections.begin, plexSelection: null, plexRetry: null,
+    trackNavigationBusy: false, playbackPreparing: false, snapshotBusy: false, reelSaver: { busy: false },
+    videoExportSession: { busy: false }, bulkExportArmed: false, songRecorder: null, pendingCaptureOptions: null,
+    continuousPlayback: { cancel() {} }, unlockAudio() {},
+    plexPanel: { setLoading() {}, retry: {}, close() {} },
+    plexSource: { async loadTrack(ratingKey) {
+      if (attempts++ === 0) throw Error('Connection lost');
+      return { file: { name: `${ratingKey}.wav` }, sourceMetadata: { title: ratingKey } };
+    } },
+    audioSelections, DEFAULT_WORLD_ID: 'custom',
+    trackNavigationContext: { source: 'plex', key: 'a', tracks },
+    async handleFiles(files, { onPrepared, playbackOptions }) {
+      onPrepared();
+      playback.push([files[0].name, playbackOptions?.continuationWorldId]);
+      return true;
+    },
+    syncTrackNavigation() {},
+    showErrorBanner: (message, options) => errors.push({ message, ...options }),
   });
-  vm.runInContext(source('selectPlexTrack'), c);
+  vm.runInContext(source('selectPlexTrack') + source('runTrackNavigation') + source('trackNavigationLocked'), c);
+  return { c, errors, playback };
+}
+
+test('Plex picker Retry keeps the queue captured when the track was selected', async () => {
+  const { c } = plexRetryFixture(['a', 'old-next']);
+  const tracks = [{ ratingKey: 'new-first' }, { ratingKey: 'b' }, { ratingKey: 'new-next' }];
+  await c.selectPlexTrack('b', { tracks });
+  assert.equal(c.plexPanel.retry.hidden, false);
+  tracks.splice(0, tracks.length, { ratingKey: 'changed' });
+  c.plexPanel.lastAction();
+  await new Promise(setImmediate);
+  assert.equal(c.trackNavigationContext.key, 'b');
+  assert.deepEqual([...c.trackNavigationContext.tracks], ['new-first', 'b', 'new-next']);
+});
+
+test('failed Plex navigation preserves the current track and Retry continues navigation', async () => {
+  const { c, errors, playback } = plexRetryFixture(['a', 'b']);
   await c.selectPlexTrack('b', { tracks: ['a', 'b'], navigation: true });
   assert.equal(c.trackNavigationContext.key, 'a');
-  assert.ok(errors.some(message => message.includes('Connection lost')));
+  assert.match(errors[0].message, /Connection lost/);
+  assert.equal(typeof errors[0].retry, 'function', 'the main error banner must offer Retry');
+  c.videoExportSession.busy = true;
+  await errors[0].retry();
+  assert.equal(c.trackNavigationContext.key, 'a', 'Retry respects the normal export lock');
+  c.videoExportSession.busy = false;
+  const retry = errors[0].retry();
+  assert.equal(c.trackNavigationBusy, true);
+  await retry;
+  assert.equal(c.trackNavigationBusy, false);
+  assert.deepEqual(playback, [['b.wav', 'custom']]);
+});
+
+test('a newer audio selection revokes a failed Plex navigation retry', async () => {
+  const { c, errors, playback } = plexRetryFixture(['a', 'b']);
+  await c.selectPlexTrack('b', { tracks: ['a', 'b'], navigation: true });
+  const replacement = c.audioSelections.begin('url');
+  await errors[0].retry();
+  assert.equal(c.audioSelections.isCurrent(replacement), true);
+  assert.equal(c.trackNavigationContext.key, 'a');
+  assert.deepEqual(playback, []);
 });

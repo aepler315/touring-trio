@@ -49,6 +49,9 @@ async function captureCase(browser, server, out, viewport) {
     audio: [{ id: '101', sha256: sha256(a), bytes: a.length }, { id: '102', sha256: sha256(b), bytes: b.length }],
     requests: [], blockedExternalRequests: [], pageErrors: [], checks: [], images: [] };
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1, hasTouch: true, serviceWorkers: 'block' });
+  const failFirstDownload = new Set(['101', '102']);
+  const retryDownload = Promise.withResolvers();
+  let holdRetryDownload = true;
   let page;
   try {
     const origin = new URL(server.url).origin;
@@ -72,8 +75,14 @@ async function captureCase(browser, server, out, viewport) {
       const match = /^\/tracks\/(101|102)(\/audio)?$/.exec(endpoint);
       if (match) {
         if (!match[2]) return route.fulfill(json(tracks.find(track => track.ratingKey === match[1])));
-        // A visible busy interval also exercises the actual duplicate-click guard.
-        await delay(180);
+        if (failFirstDownload.delete(match[1])) {
+          await delay(180);
+          return route.fulfill({ ...json({ error: { code: 'LIBRARY_UNAVAILABLE', retryable: true } }), status: 503 });
+        }
+        if (match[1] === '102' && holdRetryDownload) {
+          holdRetryDownload = false;
+          await retryDownload.promise;
+        } else await delay(180);
         return route.fulfill({ status: 200, contentType: 'audio/wav', body: match[1] === '101' ? a : b });
       }
       return route.fulfill({ status: 404, body: 'Unknown fixture endpoint' });
@@ -87,6 +96,11 @@ async function captureCase(browser, server, out, viewport) {
     await page.locator('#plexOpenBtn').click();
     await page.locator('#plexLibraryPanel .plexTabs button[data-kind="track"]').click();
     await page.locator('#plexLibraryPanel button[data-rating-key="101"]').click();
+    const retry = page.locator('#plexLibraryPanel').getByRole('button', { name: 'Retry', exact: true });
+    await retry.waitFor({ state: 'visible' });
+    assert.equal(await page.evaluate(() => window.__SMW.trackNavigationState.currentTrackId), null,
+      'a failed first download cannot select a track');
+    await retry.click();
 
     const waitForTrack = async key => {
       await page.waitForFunction(key => window.__SMW?.trackNavigationState?.currentTrackId === key
@@ -109,8 +123,13 @@ async function captureCase(browser, server, out, viewport) {
     const stateA = await waitForTrack('101');
     assert.equal(stateA.exportReady, false, 'the probe must test the live UI, not export controls');
     await pause();
-    assert.equal(await page.locator('#nextTrackBtn').isDisabled(), false);
-    result.checks.push({ id: 'first-track-has-next', state: stateA });
+    assert.equal(result.requests.filter(req => /\/101\/audio$/.test(req.path)).length, 2,
+      'the failed download and successful retry each request the track once');
+    // Capture the same paused control state whether or not the retry kept the queue.
+    const retryScreen = `${name}-retry-ready.png`;
+    await page.screenshot({ path: path.join(out, retryScreen) }); result.images.push(retryScreen);
+    assert.equal(await page.locator('#nextTrackBtn').isDisabled(), false, 'Retry retains the displayed track queue');
+    result.checks.push({ id: 'first-track-retry-retains-next', state: stateA });
 
     // The app intentionally keeps paused controls visible: exercise the
     // ordinary three-second fade while its live audio clock is running.
@@ -144,10 +163,32 @@ async function captureCase(browser, server, out, viewport) {
     const busy = await page.evaluate(() => ({ state: window.__SMW.trackNavigationState,
       previousDisabled: document.querySelector('#previousTrackBtn').disabled, nextDisabled: document.querySelector('#nextTrackBtn').disabled }));
     assert.equal(busy.state.busy, true); assert.equal(busy.previousDisabled, true); assert.equal(busy.nextDisabled, true);
-    const stateB = await waitForTrack('102'); await pause();
+    await page.locator('#errorBanner').waitFor({ state: 'visible' });
     assert.equal(result.requests.filter(req => /\/102\/audio$/.test(req.path)).length - bBefore, 1, 'two immediate clicks cannot launch two recordings');
+    assert.deepEqual(await page.evaluate(() => ({
+      key: window.__SMW.trackNavigationState.currentTrackId, paused: window.__SMW.paused,
+      plexOpen: document.querySelector('#plexLibraryPanel').open,
+    })), { key: '101', paused: true, plexOpen: false }, 'a failed Next preserves the current track while the picker is closed');
+    const retryBanner = page.locator('#errorBannerRetry');
+    const errorScreen = `${name}-next-error.png`;
+    await page.screenshot({ path: path.join(out, errorScreen) }); result.images.push(errorScreen);
+    assert.equal(await retryBanner.isVisible(), true, 'a failed Next offers a visible Retry');
+    assert.ok((await retryBanner.boundingBox()).height >= 44, 'Retry retains a 44px touch target');
+    await Promise.all([
+      page.waitForRequest(request => /\/102\/audio$/.test(new URL(request.url()).pathname)),
+      retryBanner.click(),
+    ]);
+    assert.equal(await page.locator('#errorBanner').isVisible(), false);
+    assert.deepEqual(await page.evaluate(() => ({
+      busy: window.__SMW.trackNavigationState.busy,
+      previousDisabled: document.querySelector('#previousTrackBtn').disabled,
+      nextDisabled: document.querySelector('#nextTrackBtn').disabled,
+    })), { busy: true, previousDisabled: true, nextDisabled: true }, 'transport stays locked during Retry');
+    retryDownload.resolve();
+    const stateB = await waitForTrack('102'); await pause();
+    assert.equal(result.requests.filter(req => /\/102\/audio$/.test(req.path)).length - bBefore, 2, 'Retry requests the same recording exactly once');
     assert.equal(await page.locator('#nextTrackBtn').isDisabled(), true, 'last Plex recording has no next item');
-    result.checks.push({ id: 'next-loads-B-once-and-blocks-busy-input', busy, state: stateB });
+    result.checks.push({ id: 'failed-next-retries-B-once-and-blocks-busy-input', busy, state: stateB });
 
     await page.evaluate(() => window.__SMW.seek(5000)); await reveal();
     const downloadsBeforeRestart = result.requests.filter(req => /\/audio$/.test(req.path)).length;
@@ -177,7 +218,7 @@ async function captureCase(browser, server, out, viewport) {
         playback: window.__SMW?.playbackState, panelStatus: document.querySelector('.plexStatus')?.textContent,
         loading: document.querySelector('.plexDownload')?.textContent, title: document.querySelector('#songTitle')?.textContent })).catch(() => null);
     }
-  } finally { await context.close(); }
+  } finally { retryDownload.resolve(); await context.close(); }
   return result;
 }
 
