@@ -45,8 +45,9 @@ observer, smoothing small bank folds and adding 150 samples of context at both
 ends. Along each bearing, terrain is sampled every 40 m to 56 km. The near crest
 selects the highest apparent angle in the first 11 km past the far bank and
 the distant crest uses the terrain beyond it. Angles include Earth curvature.
-The renderer uses one angle domain for both layers, compresses the far layer's
-relief, and gives it a slower pan. A tighter horizontal panorama window keeps
+The renderer enlarges both crests above the fixed shoreline, raises their
+taller shoulders at the sides, and gives the far layer a slower pan with
+lower relief. A tighter horizontal panorama window keeps
 the track station registered to the trio's stage origin. The waterline and
 physical stage keep their fixed side-view framing.
 
@@ -54,7 +55,10 @@ The sky, ridges, and stage draw glowing wireframe geometry directly onto the
 output canvas. Stars span the stage behind the translucent geographic ridges and
 water. The Dancing Ridge spans the width above the geographic skyline. Its
 accordion folds hang from the moving crest and squeeze and swing with the music.
-Reflections reuse the ridge paths under the shoreline. The palette angle comes
+Wireframe branches and leaf clusters drift along the sides of the visible frame
+with travel and sway with heard time.
+Reflections reuse the ridge paths under the shoreline and compress the high
+canopy into the water above the walking bank. The palette angle comes
 from Songprint's measured spectral tilt and curve, with cyan while the print is
 unavailable. The procedural fallback uses the same mesh and palette. See [the wireframe decision](decisions/0002-songprint-wireframe.md).
 
@@ -62,6 +66,26 @@ The five foreground spurs come from prominence peaks in the elevation profile
 sampled 700, 1,200 and 1,700 m inland of the route. This represents the relief
 in the west-bank ridge feet. The runtime turns prominent rises into walkable
 climbs and adds forest and local obstacles at side-scroller scale.
+
+Each creek center and spur crest cues a brief Songprint-colored landmark tag.
+It starts on the next heard beat when the landmark is still close to the trio.
+On faster traversals, it can use the preceding nearby beat. In free time or
+when both beats are too far away, the tag starts at the crossing itself. The
+same schedule is sampled during playback, after seeks and in exports. The
+spur names are descriptive route labels. Each shows the nearest higher named
+summit reachable in the highest connected saddle band, estimated from 3DEP on
+an 85 m grid with 10 m elevation bands. Ruby Mountain and Granite Peak are
+official [USGS GNIS](https://www.usgs.gov/us-board-on-geographic-names/download-gnis-data)
+summits 1525280 and 1520238, respectively.
+
+Low-bank field patches follow nearby mapped pasture and hay/silage in the
+[Washington State Department of Agriculture crop layer](https://services.arcgis.com/qboYD3ru0louQq4F/ArcGIS/rest/services/Map_5B__WFL1/FeatureServer/0).
+The selection sampled inland in 25 m steps to the next wetted bend or 22 m of
+rise, then fitted the field patterns to dry flats between the physical climbs
+and crossings. Four river narrows use NHD main-channel cross sections under
+250 m and more than 70 m of west-bank relief within about 700 m. The broken
+rock, current streaks and driftwood are scenic compositions set in the river
+behind the walking bank and the boat decks.
 
 The route follows heard song time. Land distances are compressed to a stage
 34,000 pixels long at the nominal 1,280-pixel width. Crossing centers shift

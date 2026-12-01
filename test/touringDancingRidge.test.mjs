@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { touringDancingRidgeGeometry, touringDancingRidgeWireframe, drawTouringDancingRidge } from '../src/world/TouringDancingRidge.js';
 import { OrbitalDebris } from '../src/sim/OrbitalDebris.js';
+import { drawTouringScenery } from '../src/render/TouringScenery.js';
 
 const viewport = { width: 1280, height: 720 };
 const music = { timeMs: 42000, worldX: 9240, groove: .7, sustain: .55, kick: .8,
@@ -56,6 +57,32 @@ test('the sky ridge pleats compress and flop below an edge-to-edge crest on hear
   assert.ok(first.pleats.slice(1, -1).some((rib, i) => Math.abs(rib[0].x - later.pleats[i + 1][0].x) > 12));
   assert.ok(first.pleats.some(([a, b, c]) => (b.x - a.x) * (c.x - b.x) < 0), 'folds hinge back on themselves');
   assert.deepEqual(touringDancingRidgeWireframe(viewport, music), first);
+});
+
+test('the musical crest reaches near the frame top with pleats in the upper third', () => {
+  const { crest, pleats } = touringDancingRidgeWireframe(viewport, music);
+  assert.ok(Math.min(...crest.map(p => p.y)) < viewport.height * .1);
+  assert.ok(crest.every(p => p.y > 0));
+  assert.ok(pleats.flat().every(p => p.y < viewport.height / 3));
+});
+
+test('the lifted musical crest still reflects between the waterline and the flat walking bank', () => {
+  const { timeMs, worldX, groove } = music;
+  const seed = 315;
+  const first = touringDancingRidgeWireframe(viewport, { timeMs, worldX, groove, seed }).crest[0];
+  const reflected = [], stack = [];
+  let offset = 0, scale = 1;
+  const ctx = new Proxy({
+    save() { stack.push([offset, scale]); }, restore() { [offset, scale] = stack.pop(); },
+    translate(_x, y) { offset += y * scale; }, scale(_x, y) { scale *= y; },
+    createLinearGradient: () => ({ addColorStop() {} }),
+    moveTo(x, y) {
+      if (scale < 0 && x === first.x && Math.abs(y - first.y) < 1e-9) reflected.push(offset + y * scale);
+    },
+  }, { get: (object, key) => object[key] ?? (() => {}) });
+  const biomes = { durationMs: 60_000, _danceGroove: groove };
+  drawTouringScenery(ctx, viewport, { biomes, heardTimeMs: timeMs, songSeed: seed }, worldX, viewport);
+  assert.ok(reflected.some(y => y > viewport.height * .56 && y < viewport.height * .84));
 });
 
 test('supporting ridge has its own shape instead of a reduced duplicate of the distant skyline', () => {

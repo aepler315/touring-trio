@@ -1,5 +1,6 @@
 import { drawTouringWaterReflection } from './TouringWaterReflection.js';
 import { drawTouringSnowfall } from './TouringSnowfall.js';
+import { paintValleyFields, paintValleyNarrows } from './TouringValleyDetails.js';
 import {
   paintValleyCreek, paintValleyRock, paintValleyTrees, paintValleyVessel, valleyCreekFlare,
 } from './TouringValleyForeground.js';
@@ -82,12 +83,19 @@ function paintValleyBank(ctx, sim, w, bottom, worldX, timeMs) {
   const toWorld = worldX - sim.trio.originX;
   const features = sim.trio.ground.valleyFeatures(toWorld - margin, toWorld + w + margin);
   if (!features) return false;
-  const { creeks, ridges } = features;
+  const { creeks, ridges, fields = [], narrows = [] } = features;
   const vessel = sim.trio.valleyCrossing?.(worldX, timeMs);
   const toScreen = x => x - toWorld;
   const surface = x => groundAt(sim.trio, x, worldX);
   const hue = sim.biomes?.touringWireHue ?? TOURING_WIRE_HUE;
   const quality = sim.perf?.level ?? 0;
+  const baseY = sim.trio.ground.baseGroundY;
+  const bankTop = (left, right) => touringStageContour(sim.trio, left, right, worldX)
+    .reduce((top, point) => Math.min(top, point.y), baseY);
+  const view = { w, baseY, bankTop, waterY: bottom - (sim.stageH || 720) * .44,
+    scale: w / 1280, toScreen, quality, hue, timeMs };
+  paintValleyFields(ctx, fields, view);
+  paintValleyNarrows(ctx, narrows, view);
   const left = -margin, right = w + margin;
   const mouths = creeks.map(creek => {
     const start = toScreen(creek.start), end = toScreen(creek.end);

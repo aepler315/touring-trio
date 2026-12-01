@@ -32,7 +32,7 @@ function fittedCreeks(creeks, stations, scale) {
   });
 }
 
-function fittedSpurs(spurs, creeks, stations, pixelsPerMetre, scale) {
+function fittedSpurs(spurs, names, creeks, stations, pixelsPerMetre, scale) {
   const ridges = [];
   for (const spur of spurs) {
     const center = mapStation(stations, spur.position, 'source', 'x');
@@ -57,9 +57,30 @@ function fittedSpurs(spurs, creeks, stations, pixelsPerMetre, scale) {
     if (height > 106 * scale) {
       obstacles.push({ x: center + rightWidth * .31, width: Math.min(rightWidth * .21, 36 * scale), height: height * .12 });
     }
-    ridges.push({ start: center - leftWidth, end: center + rightWidth, center, height, obstacles });
+    const label = names.find(label => label.position === spur.position);
+    ridges.push({ start: center - leftWidth, end: center + rightWidth, center, height, obstacles,
+      name: label?.name, neighbor: label?.neighbor });
   }
   return ridges;
+}
+
+function fittedStretches(stretches, stations, exclusions, padding, minimum) {
+  const blocked = [...exclusions].sort((a, b) => a.start - b.start);
+  return stretches.flatMap(stretch => {
+    const end = mapStation(stations, stretch.end, 'source', 'x');
+    let start = mapStation(stations, stretch.start, 'source', 'x');
+    const open = [];
+    for (const feature of blocked) {
+      const limit = feature.start - padding;
+      if (limit >= end) break;
+      const resume = feature.end + padding;
+      if (resume <= start) continue;
+      if (limit - start >= minimum) open.push({ start, end: limit });
+      start = resume;
+    }
+    if (end - start >= minimum) open.push({ start, end });
+    return open;
+  });
 }
 
 function triangularRise(x, start, peak, end, height) {
@@ -82,7 +103,17 @@ export class TouringValleyRoute {
       creek.approach = creek.start - Math.min(800 * this.scale, (creek.start - (previous?.end ?? 0)) * .47);
       creek.departure = creek.end + Math.min(540 * this.scale, ((next?.start ?? this.length) - creek.end) * .47);
     }
-    this.ridges = fittedSpurs(valley.spurs, this.creeks, this.stations, pixelsPerMetre, this.scale);
+    const { spurs: names = [], fields = [], narrows = [] } = valley.features ?? {};
+    this.ridges = fittedSpurs(valley.spurs, names, this.creeks, this.stations, pixelsPerMetre, this.scale);
+    this.landmarks = [
+      ...this.creeks.map(({ name, center }) => ({ kind: 'creek', name, center })),
+      ...this.ridges.filter(ridge => ridge.name).map(({ name, center, neighbor }) => ({ kind: 'ridge', name, center, neighbor })),
+    ].sort((a, b) => a.center - b.center);
+    this.fields = fittedStretches(fields, this.stations, [...this.creeks, ...this.ridges], 64 * this.scale, 170 * this.scale);
+    this.narrows = narrows.map(({ start, end }) => ({
+      start: mapStation(this.stations, start, 'source', 'x'),
+      end: mapStation(this.stations, end, 'source', 'x'),
+    }));
     this.knots = [...new Set(this.ridges.flatMap(ridge => [ridge.start, ridge.center, ridge.end,
       ...ridge.obstacles.flatMap(o => [o.x - o.width / 2, o.x, o.x + o.width / 2])]))].sort((a, b) => a - b);
   }
@@ -93,7 +124,8 @@ export class TouringValleyRoute {
 
   features(left, right) {
     const intersects = feature => feature.start < right && feature.end > left;
-    return { creeks: this.creeks.filter(intersects), ridges: this.ridges.filter(intersects) };
+    return { creeks: this.creeks.filter(intersects), ridges: this.ridges.filter(intersects),
+      fields: this.fields.filter(intersects), narrows: this.narrows.filter(intersects) };
   }
 
   heightAt(worldX) {

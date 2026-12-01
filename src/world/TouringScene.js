@@ -2,6 +2,7 @@
 // stays still; only horizontal song travel moves the depth layers.
 import { loadTouringRange, loadTouringRangeForSeed, loadTouringRangeForPrint } from './TouringRangeBackdrop.js';
 import { touringToneCast } from './TouringAtmosphere.js';
+import { pendOreilleFeatures } from './terrain/pendOreilleFeatures.js';
 import { isBackdropPrint } from '../audio/songprint/backdropPrint.js';
 
 // Always on: no setting, URL flag or saved preference can remove the trio.
@@ -40,7 +41,8 @@ export async function prepareTouringTerrain(load, enabled = touringSceneEnabled(
         stats: 'West-bank route and opposite-ridge skyline · creek mouths and spurs enlarged for traversal',
         credit: 'Terrain and hydrography: USGS 3DEP, NHD and NHDPlus HR' });
       const measuredPrint = isBackdropPrint(measured) ? measured : null;
-      return { touringBackdrop: Object.freeze({ id: data.id, kind: 'pend-oreille-valley', valley: data,
+      const valleyWithFeatures = Object.freeze({ ...data, features: pendOreilleFeatures });
+      return { touringBackdrop: Object.freeze({ id: data.id, kind: 'pend-oreille-valley', valley: valleyWithFeatures,
         caption, print: measuredPrint, tone: touringToneCast(measuredPrint) }), allLoaded: true };
     }
     let touringBackdrop = null;
