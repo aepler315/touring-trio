@@ -45,20 +45,49 @@ export function knotSpeed(vPrev, dtPrev, vNext, dtNext) {
   return (vPrev * dtNext + vNext * dtPrev) / (dtPrev + dtNext);
 }
 
+// intervalLimits samples the same nine fractions for every candidate leg.
+// Prepare speedAt's fixed coefficients once, preserving its arithmetic order.
+const INTERVAL_SPEED_BASIS = new Float64Array(9 * 6);
+for (let i = 0; i <= 8; i++) {
+  const u = i / 8, u2 = u * u, u3 = u2 * u;
+  INTERVAL_SPEED_BASIS.set([
+    2 * u3 - 3 * u2 + 1, u3 - 2 * u2 + u, 3 * u2 - 2 * u3, u3 - u2, u2, 1 - u,
+  ], 6 * i);
+}
+
+function intervalDerivative(dV, dA0, dA1, c, u) {
+  return dV * 6 * u * (1 - u) + dA0 * (3 * u * u - 4 * u + 1)
+    + dA1 * (3 * u * u - 2 * u) + c * 60 * u * (1 - u) * (1 - 2 * u);
+}
+
 /** Bump weight and the extremes of one interval's profile:
  *  { c, maxAccel (m/s^2), peak, low (m/s) }. */
 export function intervalLimits(V0, A0, V1, A1, vbar, dt) {
   const c = vbar - (V0 + V1) / 2 - dt * (A0 - A1) / 12;
+  const dV = V1 - V0, dA0 = dt * A0, dA1 = dt * A1;
   // dv/du is a cubic in u; its extremes are at the ends or where d2v/du2 = 0.
-  const dv = (u) => (V1 - V0) * 6 * u * (1 - u) + dt * A0 * (3 * u * u - 4 * u + 1) + dt * A1 * (3 * u * u - 2 * u) + c * 60 * u * (1 - u) * (1 - 2 * u);
-  const qa = 360 * c, qb = -12 * (V1 - V0) + 6 * dt * A0 + 6 * dt * A1 - 360 * c, qc = 6 * (V1 - V0) - 4 * dt * A0 - 2 * dt * A1 + 60 * c;
-  let maxD = Math.max(Math.abs(dv(0)), Math.abs(dv(1)));
-  const roots = Math.abs(qa) > 1e-12 ? (() => { const d = qb * qb - 4 * qa * qc; return d < 0 ? [] : [(-qb - Math.sqrt(d)) / (2 * qa), (-qb + Math.sqrt(d)) / (2 * qa)]; })()
-    : Math.abs(qb) > 1e-12 ? [-qc / qb] : [];
-  for (const u of roots) if (u > 0 && u < 1) maxD = Math.max(maxD, Math.abs(dv(u)));
+  const qa = 360 * c;
+  const qb = -12 * dV + 6 * dt * A0 + 6 * dt * A1 - 360 * c;
+  const qc = 6 * dV - 4 * dt * A0 - 2 * dt * A1 + 60 * c;
+  let maxD = Math.max(Math.abs(intervalDerivative(dV, dA0, dA1, c, 0)),
+    Math.abs(intervalDerivative(dV, dA0, dA1, c, 1)));
+  if (Math.abs(qa) > 1e-12) {
+    const discriminant = qb * qb - 4 * qa * qc;
+    if (discriminant >= 0) {
+      const root = Math.sqrt(discriminant), divisor = 2 * qa;
+      const a = (-qb - root) / divisor, b = (-qb + root) / divisor;
+      if (a > 0 && a < 1) maxD = Math.max(maxD, Math.abs(intervalDerivative(dV, dA0, dA1, c, a)));
+      if (b > 0 && b < 1) maxD = Math.max(maxD, Math.abs(intervalDerivative(dV, dA0, dA1, c, b)));
+    }
+  } else if (Math.abs(qb) > 1e-12) {
+    const u = -qc / qb;
+    if (u > 0 && u < 1) maxD = Math.max(maxD, Math.abs(intervalDerivative(dV, dA0, dA1, c, u)));
+  }
   let peak = -Infinity, low = Infinity;
-  for (let i = 0; i <= 8; i++) {
-    const u = i / 8, v = speedAt(V0, A0, V1, A1, c, dt, u);
+  const basis = INTERVAL_SPEED_BASIS, c30 = c * 30;
+  for (let i = 0; i < basis.length; i += 6) {
+    const v = V0 * basis[i] + dA0 * basis[i + 1] + V1 * basis[i + 2] + dA1 * basis[i + 3]
+      + c30 * basis[i + 4] * basis[i + 5] * basis[i + 5];
     if (v > peak) peak = v;
     if (v < low) low = v;
   }
