@@ -2740,11 +2740,9 @@ function beginAudioSelection(source, automaticTicket = null) {
   const ticket = audioSelections.begin(source);
   selectionExportSettings.set(ticket, exportSetup.snapshot());
   loadGen++;
-  // A song still waiting to start loses ownership as soon as another is chosen.
-  if (pendingWorldStart) {
-    pendingWorldStart = null;
-    progressEl.classList.add('hidden');
-  }
+  // The new selection owns loading progress before its download or decode starts.
+  pendingWorldStart = null;
+  progressEl.classList.add('hidden');
   // Keep an already playing song's whole-song analysis alive while a remote
   // choice downloads. The handoff to loadAudioFiles stops and aborts it.
   if (!(running && lastTimelineData === loadAudioFiles._preparedData)) loadAudioFiles._abortController?.abort();

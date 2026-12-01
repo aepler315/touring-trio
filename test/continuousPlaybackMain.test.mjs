@@ -29,7 +29,7 @@ test('a manual source selection cancels a pending automatic next song', () => {
     videoExportSession: { cancel() { cancelledExport++; } },
     audioSelections: { begin: source => ({ source }) }, selectionExportSettings: new WeakMap(),
     exportSetup: { snapshot: () => null }, loadGen: 0, running: false,
-    loadAudioFiles: {}, pendingWorldStart: null, cancelUrlLoad() {},
+    loadAudioFiles: {}, pendingWorldStart: null, progressEl: element(), cancelUrlLoad() {},
   });
   context.beginAudioSelection('local');
   assert.equal(cancelled, 1);
@@ -105,6 +105,31 @@ test('choosing a remote track cancels the previous song waiting for terrain', as
 
   assert.deepEqual(played, [], 'the old song cannot start during the remote download');
   assert.ok(audioSelections.isCurrent(replacement));
+});
+
+test('a remote selection clears the progress of a revoked lyrics wait', async () => {
+  const audioSelections = createAudioSelection();
+  audioSelections.begin('local');
+  const lyrics = Promise.withResolvers();
+  const progressClasses = new Set();
+  const started = [];
+  const context = production('confirmWorld', {
+    audioSelections, selectionExportSettings: new WeakMap(), exportSetup: { snapshot: () => null },
+    continuousPlayback: { cancel() {} }, loadGen: 0, running: false, loadAudioFiles: {}, cancelUrlLoad() {},
+    pendingWorldStart: { extra: { lyricsReady: lyrics.promise } }, LYRICS_START_WAIT_MS: 2000, setTimeout() {},
+    progressEl: { classList: { add: name => progressClasses.add(name) } },
+    startConfirmedWorld: (_, id) => started.push(id),
+  });
+  vm.runInContext(productionSource('beginAudioSelection'), context);
+  context.confirmWorld('trio');
+  assert.equal(context.pendingWorldStart, null, 'the lyrics wait has already taken the pending start');
+
+  context.beginAudioSelection('plex');
+  lyrics.resolve();
+  await new Promise(setImmediate);
+
+  assert.deepEqual(started, []);
+  assert.ok(progressClasses.has('hidden'), 'the old progress clears as soon as the remote choice is made');
 });
 
 test('a folder change while a file opens cannot start a track from the old folder', async () => {
