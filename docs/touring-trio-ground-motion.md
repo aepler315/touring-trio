@@ -26,6 +26,15 @@ coordinates and her shadow uses the displayed floor. Both presenter and fallback
 paths forward the coordinate, and resized captures retain the completed frame's
 coordinate instead of querying a later state.
 
+## Lakeside trail
+
+The slate tread starts at the same support contour and extends toward the
+viewer. A dark bevel separates the tread from the lower wirework, and the slate
+colors cool as night falls. The tread and bevel draw at full output resolution
+in both playback and capture. The joints scroll with the 48 px lattice and
+become sparser at reduced rendering quality, while the tread and contact edge
+stay visible.
+
 ## Verification, 2026-11-15
 
 Before source: `efedc82`. Node 24.22.2; isolated muted Chromium 156.0.8078.4.
