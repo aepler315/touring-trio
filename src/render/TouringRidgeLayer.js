@@ -1,6 +1,5 @@
 import { touringDancingRidgeGeometry, paintTouringDancingRidge } from '../world/TouringDancingRidge.js';
-import { hexLerp } from '../utils/color.js';
-import { snowpackGeometry } from '../world/TouringRangeBackdrop.js';
+import { paintTouringSnowpack } from '../world/TouringRangeBackdrop.js';
 
 const freezePoints = points => Object.freeze(points.map(p => Object.freeze({ ...p })));
 function at(points, u) {
@@ -24,15 +23,11 @@ export function prepareTouringRidgeLayer(viewport, stage, geom, music, nativeSca
   // part of the outer pixel skyline with output-resolution underpaint.
   const window = geom.pts.map((p, i) => ({ x: p.x,
     y: Math.max(p.y + nativeCellY * 2, at(pts, i / (geom.pts.length - 1)) - nativeCellY * 2) }));
-  // The cut also removes opaque far snow just above the ridge crest; keep
-  // its line so the output pass repaints snow there, not a dark rock rim.
-  const snow = geom.snowColor && geom.stations && geom.reliefPx > 0
-    ? freezePoints(snowpackGeometry(geom)) : null;
+  // Use the native range's resolved materials to fill the opening.
   return Object.freeze({ viewport: Object.freeze({ ...viewport }), stage: Object.freeze({ ...stage }),
-    snow, snowColor: geom.snowColor || null,
+    baseFill: geom.baseFill, snowpack: geom.snowpack ?? null,
     pts: freezePoints(pts), land: freezePoints(geom.pts), shoreline: freezePoints(geom.shoreline),
     window: freezePoints(window), nativeCellY,
-    baseFill: hexLerp(music.baseColor, music.airColor, .3),
     colors: Object.freeze({ baseColor: music.baseColor, airColor: music.airColor, night01: music.night01 ?? 0 }), timeMs: music.timeMs });
 }
 
@@ -67,11 +62,10 @@ export function drawTouringRidgeLayer(ctx, fit, frame) {
     // antialiased native cut boundaries never reveal the sky beneath them.
     bandPath(ctx, frame.window, frame.shoreline, -frame.nativeCellY);
     ctx.fillStyle = frame.baseFill; ctx.fill();
-    if (frame.snow) {
-      ctx.beginPath();
-      frame.snow.forEach((p, i) => { if (i === 0) ctx.moveTo(p.x, p.top); else ctx.lineTo(p.x, p.top); });
-      for (let i = frame.snow.length - 1; i >= 0; i--) ctx.lineTo(frame.snow[i].x, frame.snow[i].y);
-      ctx.closePath(); ctx.fillStyle = frame.snowColor; ctx.fill();
+    if (frame.snowpack) {
+      ctx.save();
+      try { ctx.clip(); paintTouringSnowpack(ctx, frame.snowpack); }
+      finally { ctx.restore(); }
     }
     paintTouringDancingRidge(ctx, viewport, frame.pts, frame.colors);
   } finally { ctx.restore(); }

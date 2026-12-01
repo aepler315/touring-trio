@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { touringDancingRidgeGeometry } from '../src/world/TouringDancingRidge.js';
+import { drawTouringRange, loadTouringRange } from '../src/world/TouringRangeBackdrop.js';
 const layer = await import('../src/render/TouringRidgeLayer.js').catch(() => null);
 
 function recorder() {
@@ -16,7 +17,7 @@ function recorder() {
 }
 const viewport = { width: 1408, height: 848 }, stage = { width: 1280, height: 720 };
 const geom = { pts: [{ x: 0, y: 240 }, { x: 704, y: 280 }, { x: 1408, y: 250 }],
-  shoreline: [{ x: 0, y: 500 }, { x: 704, y: 520 }, { x: 1408, y: 500 }] };
+  shoreline: [{ x: 0, y: 500 }, { x: 704, y: 520 }, { x: 1408, y: 500 }], baseFill: '#475e6d' };
 const music = { timeMs: 64000, worldX: 14080, seed: 315, groove: .7, kick: .8,
   bands: [.2, .8, .4], baseColor: '#405766', airColor: '#718c9c' };
 function prepare() {
@@ -58,10 +59,61 @@ test('output painting uses the actual fit and overscan crop, with no bitmap or r
     assert.ok(calls.some(c => c[0] === 'setTransform' && c[1] === scale && c[4] === scale
       && c[5] === fit.x - 64 * scale && c[6] === fit.y - 64 * scale));
     assert.equal(calls.filter(c => c[0] === 'fill').length, 3, 'matching far base, ridge body, then its snow caps');
-    // (A frame prepared from a snowpack-bearing geometry adds one far-snow underpaint.)
     assert.equal(calls.filter(c => c[0] === 'stroke').length, 1);
     assert.ok(!calls.some(c => ['drawImage', 'getImageData', 'putImageData'].includes(c[0])));
   }
+});
+
+function recordedFills(calls) {
+  const fills = [];
+  let color, alpha, path = [];
+  for (const [op, key, value] of calls) {
+    if (op === 'set' && key === 'fillStyle') color = value;
+    if (op === 'set' && key === 'globalAlpha') alpha = value;
+    if (op === 'beginPath') path = [];
+    if (op === 'moveTo' || op === 'lineTo') path.push([op, key, value]);
+    if (op === 'fill') fills.push({ color, alpha, path });
+  }
+  return fills;
+}
+
+async function rangePaints(quality) {
+  const range = { ...await loadTouringRange(), tone: { da: .018, db: -.02 } };
+  const native = recorder();
+  let frame, farPaint;
+  drawTouringRange(native.ctx, viewport, range, {
+    timeMs: music.timeMs, durationMs: 520000, night01: .4, lightX: .83, quality,
+    drawDancingRidge(ctx, geometry) {
+      farPaint = recordedFills(native.calls);
+      frame = layer.prepareTouringRidgeLayer(viewport, stage, geometry, music, .3125);
+      layer.cutTouringRidgeWindow(ctx, frame);
+    },
+  });
+  const output = recorder();
+  layer.drawTouringRidgeLayer(output.ctx, { x: 0, y: 0, width: 1920, height: 1080 }, frame);
+  return { farPaint, outputPaint: recordedFills(output.calls), outputCalls: output.calls, frame };
+}
+
+test('the output opening restores the native mountain rock color from the range palette', async () => {
+  const { farPaint, outputPaint } = await rangePaints(0);
+  assert.equal(outputPaint[0].color, farPaint[0].color);
+});
+
+test('the output opening restores the native lit and shaded snow at its original quality', async () => {
+  const full = await rangePaints(0);
+  const shed = await rangePaints(6);
+  assert.equal(full.farPaint.length, 3, 'native rock, lit snow, and shaded snow are present');
+  assert.equal(shed.farPaint.length, 2, 'native quality shedding omits shaded snow');
+  assert.equal(full.outputPaint[2].color, full.farPaint[2].color, 'the output also paints the directional shade');
+  assert.deepEqual(full.outputPaint.slice(1, 3), full.farPaint.slice(1));
+  assert.deepEqual(shed.outputPaint[1], shed.farPaint[1]);
+  assert.ok(!shed.outputPaint.some(fill => fill.color === full.farPaint[2].color));
+  const firstSnowFill = full.outputCalls.findIndex(call => call[0] === 'set' && call[1] === 'fillStyle'
+    && call[2] === full.farPaint[1].color);
+  const cutTop = full.frame.window[0].y - full.frame.nativeCellY;
+  const cutPath = full.outputCalls.findIndex(call => call[0] === 'moveTo' && call[1] === 0 && call[2] === cutTop);
+  assert.ok(cutPath >= 0 && full.outputCalls.slice(cutPath, firstSnowFill).some(call => call[0] === 'clip'),
+    'restored snow is clipped to the opening with its overscan');
 });
 
 test('the output layer preserves the same heard-time musical contour as the native implementation', () => {

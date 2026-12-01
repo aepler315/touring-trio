@@ -234,22 +234,10 @@ export function snowpackGeometry(geom) {
   });
 }
 
-function paintSnowpack(ctx, geom, { snow, snowShade, keyX, quality }) {
-  const line = snowpackGeometry(geom);
-  if (!line.some(p => p.y > p.top + .5)) return 0;
-  ctx.beginPath();
-  line.forEach((p, i) => { if (i === 0) ctx.moveTo(p.x, p.top); else ctx.lineTo(p.x, p.top); });
-  for (let i = line.length - 1; i >= 0; i--) ctx.lineTo(line[i].x, line[i].y);
-  ctx.closePath(); ctx.fillStyle = snow; ctx.globalAlpha = 1; ctx.fill();
-  if (quality >= 6) return 1;
-  // Flanks facing away from the sun take a cool shade, as one compound path.
-  // Shade strength fades to zero at noon, so the side flip is continuous.
-  const away = keyX >= .5 ? 1 : -1, strength = Math.abs(2 * keyX - 1);
-  if (strength < .02) return 1;
-  ctx.beginPath();
+function snowShadeRuns(line, direction) {
   // Contiguous away-facing segments become one polygon each; abutting
   // per-segment quads left antialiased vertical seams across the flank.
-  let runs = 0;
+  const runs = [];
   // Slope over a few samples with a dead band: on a near-flat crest the
   // per-segment sign flickered and painted vertical stripes.
   const n = line.length;
@@ -259,21 +247,47 @@ function paintSnowpack(ctx, geom, { snow, snowShade, keyX, quality }) {
   };
   // Canvas y grows downward: slope > 0 falls to the right and so faces a
   // right-hand sun. Shade the flanks falling toward the far side.
-  const shaded = i => slope(i) * away < -.18
+  const shaded = i => slope(i) * direction < -.18
     && (line[i].y - line[i].top) + (line[i + 1].y - line[i + 1].top) >= 1;
-  for (let i = 0; i < line.length - 1; i++) {
-    if (!shaded(i)) continue;
-    let j = i;
-    while (j + 1 < line.length - 1 && shaded(j + 1)) j++;
-    ctx.moveTo(line[i].x, line[i].top);
-    for (let k = i + 1; k <= j + 1; k++) ctx.lineTo(line[k].x, line[k].top);
+  for (let first = 0; first < n - 1; first++) {
+    if (!shaded(first)) continue;
+    let last = first + 1;
+    while (last < n - 1 && shaded(last)) last++;
+    runs.push(Object.freeze({ first, last }));
+    first = last - 1;
+  }
+  return runs;
+}
+
+function prepareSnowpack(geom, { snow, snowShade, keyX, quality }) {
+  const line = snowpackGeometry(geom);
+  if (!line.some(p => p.y > p.top + .5)) return null;
+  // The side flip at noon is hidden by fading shade to zero around it.
+  const direction = keyX >= .5 ? 1 : -1, strength = Math.abs(2 * keyX - 1);
+  const runs = quality < 6 && strength >= .02 ? snowShadeRuns(line, direction) : [];
+  for (const point of line) Object.freeze(point);
+  return Object.freeze({ line: Object.freeze(line), runs: Object.freeze(runs),
+    snow, snowShade, direction, shadeAlpha: .85 * Math.min(1, strength * 1.6) });
+}
+
+export function paintTouringSnowpack(ctx, snowpack) {
+  if (!snowpack) return;
+  const { line, runs, snow, snowShade, direction, shadeAlpha } = snowpack;
+  ctx.beginPath();
+  line.forEach((p, i) => { if (i === 0) ctx.moveTo(p.x, p.top); else ctx.lineTo(p.x, p.top); });
+  for (let i = line.length - 1; i >= 0; i--) ctx.lineTo(line[i].x, line[i].y);
+  ctx.closePath(); ctx.fillStyle = snow; ctx.globalAlpha = 1; ctx.fill();
+  if (!runs.length) return;
+  ctx.beginPath();
+  for (const { first, last } of runs) {
+    ctx.moveTo(line[first].x, line[first].top);
+    for (let i = first + 1; i <= last; i++) ctx.lineTo(line[i].x, line[i].top);
     // Lean the lower edge toward the sun so a run meets its summit on a
     // diagonal instead of a vertical column edge.
-    for (let k = j + 1; k >= i; k--) ctx.lineTo(line[k].x - away * (line[k].y - line[k].top) * .45, line[k].y);
-    ctx.closePath(); runs++; i = j;
+    for (let i = last; i >= first; i--) ctx.lineTo(line[i].x - direction * (line[i].y - line[i].top) * .45, line[i].y);
+    ctx.closePath();
   }
-  if (runs) { ctx.fillStyle = snowShade; ctx.globalAlpha = .85 * Math.min(1, strength * 1.6); ctx.fill(); ctx.globalAlpha = 1; }
-  return 2;
+  ctx.fillStyle = snowShade; ctx.globalAlpha = shadeAlpha; ctx.fill(); ctx.globalAlpha = 1;
 }
 
 export function drawTouringRange(ctx, viewport, range, {
@@ -299,13 +313,14 @@ export function drawTouringRange(ctx, viewport, range, {
     // Heavy, opaque snowpack. One lit body and one shaded body, each a
     // single path: the old per-station summit-to-floor facets drew long
     // diagonal shards and came back through a merge after PR #3 removed them.
-    paintSnowpack(ctx, geom, { snow, snowShade, keyX, quality });
+    const snowpack = prepareSnowpack(geom, { snow, snowShade, keyX, quality });
+    paintTouringSnowpack(ctx, snowpack);
     // The translucent divide wedges (spurs) are no longer painted: over
     // bright snow and the ridge they read as ghost ribbons. Their geometry
     // stays in rangeGeometry for depth/pan evidence.
     // The Dancing Ridge stands in front of the far range. The deferred
-    // output path repaints the snow it cuts away, so it needs the colors.
-    drawDancingRidge?.(ctx, Object.assign(geom, { snowColor: snow, night01: night }));
+    // output path restores those materials where it opens the native layer.
+    drawDancingRidge?.(ctx, Object.assign(geom, { baseFill: base, snowpack, night01: night }));
     ctx.globalAlpha = 1;
     const shadow = ctx.createLinearGradient(0, bottomY - geom.reliefPx, 0, bottomY);
     shadow.addColorStop(0, 'rgba(30,54,42,0)');
