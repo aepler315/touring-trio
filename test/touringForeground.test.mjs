@@ -28,6 +28,32 @@ test('foreground draws cast in output pixels with the same physical support tran
   assert.equal(calls.filter(c => c[0] === 'drawImage').length, 0, 'no pixelated cast intermediate');
 });
 
+test('the trail paints a continuous tread below the exact support before drawing the cast', () => {
+  const { ctx, sim } = fixture();
+  const fills = [];
+  let path;
+  ctx.beginPath = () => { path = []; };
+  ctx.moveTo = (x, y) => path.push([x, y]);
+  ctx.lineTo = (x, y) => path.push([x, y]);
+  ctx.fill = () => fills.push(path);
+  const fit = { x: 0, y: 0, width: 1280, height: 720 };
+  for (const level of [0, 6]) {
+    sim.perf.level = level;
+    fills.length = 0;
+    drawTouringForeground(ctx, fit, sim, { draw() {
+      const [body, tread, bevel] = fills;
+      assert.ok(tread && bevel, 'the tread and its bevel must be visible before the performers');
+      assert.deepEqual(tread.slice(0, 2), body.slice(0, 2));
+      for (const [far, near] of [[tread[0], tread[3]], [tread[1], tread[2]]]) {
+        assert.equal(far[0], near[0]);
+        assert.ok(near[1] - far[1] >= 20 && near[1] - far[1] <= 32, 'the tread has visible depth');
+      }
+      assert.deepEqual(bevel.slice(0, 2), tread.slice(2).reverse());
+      assert.ok(bevel[2][1] > bevel[1][1], 'the bevel falls away from the tread');
+    } }, 0);
+  }
+});
+
 test('capture scales foreground to its own fit and repeated seeks draw identical geometry', () => {
   const a = fixture(), b = fixture(); const cast = { draw() {} };
   const fit = { x: 20, y: 10, width: 640, height: 360 };

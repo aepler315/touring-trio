@@ -71,6 +71,27 @@ test('48px lattice wrapping retains the same travelling world columns', () => {
   }
 });
 
+test('slate joints stay at their world positions when the lattice wraps', () => {
+  const { trio, sim, draw } = fixture();
+  const visibleJoints = worldX => {
+    trio.worldX = worldX;
+    const joints = new Map();
+    for (const path of draw().strokes) for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1], b = path[i];
+      if (a[0] === 'M' && b[0] === 'L' && a[1] > 16 && b[1] < W - 16
+        && b[1] - a[1] === 12 && b[2] > a[2]) joints.set(Math.round(a[1] + worldX), a[1]);
+    }
+    return joints;
+  };
+  for (const level of [0, 6]) {
+    sim.perf.level = level;
+    const before = visibleJoints(191.99), after = visibleJoints(192.01);
+    assert.ok(before.size >= 5, 'the tread retains visible joints at both quality levels');
+    assert.deepEqual([...after.keys()], [...before.keys()]);
+    for (const [key, x] of before) assert.ok(Math.abs(after.get(key) - x + .02) < 1e-8);
+  }
+});
+
 test('support is continuous immediately on either side of every retained source node', () => {
   const { ground } = fixture();
   for (const slice of ground.slices.slice(1, -1)) {
