@@ -359,8 +359,9 @@ export class TrioGaze {
   }
 
   /** Aim from Midio's eye (ex, ey) given his plan and the cast's actual
-   *  positions this step. */
-  aim(plan, t, ex, ey, broshi, midasus) {
+   *  positions this step. `squint` (0..1, Groove Lock M3: his backbeat nod,
+   *  MidioPerformer.squint) narrows the eye; 0 leaves it as before. */
+  aim(plan, t, ex, ey, broshi, midasus, squint = 0) {
     const m = plan.midio;
     // Default: forward while strolling, idly scanning when not.
     let bx = clamp(m.vx / 60, -1, 1) * .6, by = .05;
@@ -381,6 +382,7 @@ export class TrioGaze {
     this.dirY = by + (ly - by) * k;
     const wonder = m.look === Look.SKY || m.look === Look.MIDASUS || m.intent === 'investigate';
     this.openness = 1 + (wonder ? .16 * k : 0);
+    if (squint > 0) this.openness *= 1 - squint;
     return this;
   }
 

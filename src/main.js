@@ -2000,6 +2000,7 @@ function startTimeline(timelineData, extra = {}) {
       // (adoptFullAnalysisLive -> startTimeline), so the trio's grid and its
       // analyzedThroughMs taper never outlive the opening.
       trioGroove: settings.get('trioGroove'),
+      broshiAccent: settings.get('broshiAccent'),
       // Logical stage always 1280×720 — canvas buffer may be 4K.
       canvasWidth: STAGE_W,
       canvasHeight: STAGE_H,

@@ -14,6 +14,7 @@ import { kickEnv } from '../world/MountainChoreo.js';
 import { ModalRing } from '../render/oscillators.js';
 import { FlourishGate } from './FlourishGate.js';
 import { Burrow } from './Burrow.js';
+import { swingPhase } from './GrooveMap.js';
 
 const K = 22, C = 3.6; // slightly softer spring so he settles further out
 // He runs POINT, not rear guard: the default set-point is ahead of Midio.
@@ -52,6 +53,18 @@ const TAKEOFF_CROUCH_MS = 140;
 const CHEER_TAIL_MS = 600;
 const ECHO_HOP_RISE_MS = 70;
 const ECHO_HOP_H = 8;
+// Kit-to-body (Groove Lock M3), only while the grid is live (ensemble.bar):
+// the tail sways across two beats and flicks on each hat, the trot bounces
+// on each (swung) eighth, the roll bumps once a beat, the rabid jaw snaps
+// twice a beat, and the melody head-bob starts on the note's own onset.
+const TWO_PI = Math.PI * 2;
+export const HAT_FLICK_DEG = 9;
+const HAT_FLICK_DECAY_MS = 70;
+const TROT_PX = 1.5;
+// Touchdown accent (settingsRegistry broshiAccent): the hop lands on the
+// note instead of peaking on it. Its rise is clamped so the whole hop
+// (2 * rise) still starts after the note is delivered, CHOREO_LEAD_MS early.
+export const TOUCHDOWN_MAX_RISE_MS = 105;
 
 /** Lead (ms after beat.timeMs) to the next "and" of the felt beat: the next
  * time its phase01 reads 0.5, closed-form from the grid. At least a hop's
@@ -163,7 +176,7 @@ export class Broshi {
    *   set by Simulation from the casting lanes (bass -> him when a bass
    *   lane exists; the melody fallback keeps un-cast timelines dancing).
    */
-  constructor(conductor, paramBus, { seed = 555, hopFilter = null } = {}) {
+  constructor(conductor, paramBus, { seed = 555, hopFilter = null, groove = false, accent = 'apex' } = {}) {
     this.conductor = conductor;
     this.rand = mulberry32(seed);
     // Draw-only variation comes from a stateless hash of this seed and the
@@ -187,6 +200,12 @@ export class Broshi {
     // (see _triggerSurge). Never set without a live grid.
     this._beatLive = false;
     this._surgeRetrigger = false;
+    // M3: whether this step's grid is live with a bar (ensemble.bar), the
+    // hop accent, and (groove mode only) melody onsets delivered ahead for
+    // the head-bob, promoted at their own onset while the grid is live.
+    this._barLive = false;
+    this._accent = accent === 'touchdown' ? 'touchdown' : 'apex';
+    this._neckAhead = groove ? [] : null;
 
     this.xRel = D_TRAIL;
     // Overwritten from the ensemble payload every frame; this is only the
@@ -360,6 +379,14 @@ export class Broshi {
         this.burrow.onMelodyOnset(evt);
       }),
     ];
+    // Groove mode: the same melody onsets CHOREO_LEAD_MS early, so a live
+    // grid can start each head-bob on the note's own tMs (M3).
+    if (this._neckAhead) {
+      this._unsub.push(conductor.subscribeAhead(Role.MELODY, CHOREO_LEAD_MS, (evt) => {
+        if (Number.isFinite(evt.tMs)) this._neckAhead.push(evt);
+        if (this._neckAhead.length > 16) this._neckAhead.shift();
+      }));
+    }
   }
 
   /** Undo every conductor subscription made at construction. */
@@ -472,6 +499,8 @@ export class Broshi {
     const beat = ensemble && ensemble.beat;
     this._lastBarPeriodMs = beat ? beat.periodMs * beat.numerator : 500;
     this._beatLive = !!beat;
+    const bar = (ensemble && ensemble.bar) || null;
+    this._barLive = !!bar;
     // Rare shared transition tumble (see EnsembleDirector.maybeTumble).
     this._tumbleRotX = ensemble ? (ensemble.tumbleRotX || 0) : 0;
     this._tumbleRotY = ensemble ? (ensemble.tumbleRotY || 0) : 0;
@@ -572,7 +601,21 @@ export class Broshi {
         this.modal.excite(0.6 + 1.2 * vel);
       }
     }
-    if (this._neckPending) { const { vel } = this._neckPending; this._neckPending = null; this._neckStartMs = nowMs; this._neckAmp = 10 + 16 * vel; }
+    if (this._neckAhead) {
+      // Anticipated melody onsets that are due: on a live grid each one
+      // starts the head-bob at its own tMs (not at dispatch, and not
+      // CHOREO_LEAD_MS early); off the grid they are dropped and the
+      // on-time channel below runs today's head-bob.
+      const q = this._neckAhead;
+      while (q.length && q[0].tMs <= nowMs) {
+        const evt = q.shift();
+        if (bar) { this._neckStartMs = evt.tMs; this._neckAmp = 10 + 16 * evt.vel; }
+      }
+    }
+    if (this._neckPending) {
+      const { vel } = this._neckPending; this._neckPending = null;
+      if (!bar) { this._neckStartMs = nowMs; this._neckAmp = 10 + 16 * vel; }
+    }
 
     // --- locomotion FSM ---
     if (this.state === 'SURGE' && nowMs >= this.surgeUntilMs) this.state = 'TRAIL';
@@ -695,7 +738,11 @@ export class Broshi {
       this.jawOpen = Math.max(0, this.jawOpen - dtSec / 0.05);
     }
     const jawSnapHz = 2 * (1 + 3 * this.rho);
-    if (this.rabid) this.jawOpen = 0.5 + 0.5 * Math.sin(2 * Math.PI * jawSnapHz * (nowMs / 1000));
+    if (this.rabid) {
+      // On a live grid the snap rides the beat: open on each beat and "and".
+      this.jawOpen = bar ? 0.5 + 0.5 * Math.cos(2 * TWO_PI * bar.phase01)
+        : 0.5 + 0.5 * Math.sin(2 * Math.PI * jawSnapHz * (nowMs / 1000));
+    }
 
     // --- tail sway: wider and lazier the calmer things get, never still ---
     const tailHz = lerp(TAIL_BASE_HZ, TAIL_CALM_HZ, calmLevel);
@@ -703,7 +750,18 @@ export class Broshi {
     // Cheer flourish: a clean landing gets a bigger tail wag for a moment.
     const cheerAge = nowMs - this._cheerStartMs;
     if (cheerAge >= 0 && cheerAge < CHEER_TAIL_MS) tailDeg *= 2;
-    this.tailAngle = tailDeg * Math.sin(2 * Math.PI * tailHz * (nowMs / 1000) + this._tailPhase);
+    if (bar) {
+      // Live grid: one sway across two beats, plus a flick on the latest hat.
+      let flick = 0;
+      const kit = ensemble.kit, c = ensemble.hatIdx;
+      if (kit && c > 0) {
+        const age = nowMs - kit.hatTimes[c - 1];
+        if (age >= 0 && age < 5 * HAT_FLICK_DECAY_MS) flick = HAT_FLICK_DEG * kit.hatVel[c - 1] * Math.exp(-age / HAT_FLICK_DECAY_MS);
+      }
+      this.tailAngle = tailDeg * Math.sin(TWO_PI * bar.barPhase01 * bar.numerator / 2 + this._tailPhase) + flick;
+    } else {
+      this.tailAngle = tailDeg * Math.sin(2 * Math.PI * tailHz * (nowMs / 1000) + this._tailPhase);
+    }
 
     // --- barrel roll / tail-chase spin: one shared roll channel ---
     // On the HEARD clock (vNow), like the hop arc and beat flash below. These
@@ -722,7 +780,8 @@ export class Broshi {
       // Trot shimmy: a light roll while running grounded, scaled by how
       // fast the world's actually moving under him -- standing still, he
       // stands still.
-      this.bodyRoll = midioAirborne ? 0 : 0.02 * clamp(worldSpeed / 220, 0, 1) * Math.sin(worldX / 30);
+      if (bar) this.bodyRoll = midioAirborne ? 0 : 0.02 * clamp(worldSpeed / 220, 0, 1) * Math.sin(Math.PI * bar.phase01);
+      else this.bodyRoll = midioAirborne ? 0 : 0.02 * clamp(worldSpeed / 220, 0, 1) * Math.sin(worldX / 30);
     }
 
     // --- disc spin: independent channel, composes with the roll above ---
@@ -800,7 +859,9 @@ export class Broshi {
     // Trot: a light stride bounce while his feet are on the ground, so
     // running never reads as pure gliding.
     if (!this._hop && this.hopY <= 0.5) {
-      this.hopY += 1.5 * Math.abs(Math.sin(worldX / 38));
+      // Live grid: a bounce on each eighth, on the swung "and" when the song swings.
+      if (bar) this.hopY += TROT_PX * Math.abs(Math.sin(TWO_PI * swingPhase(bar.phase01, bar.swing)));
+      else this.hopY += 1.5 * Math.abs(Math.sin(worldX / 38));
     }
 
     // --- head-bob (neck angle) ---
@@ -942,11 +1003,17 @@ export class Broshi {
     // hop resolves a touch quicker -- lighter, not heavier). The arc is
     // anchored so its APEX lands on anchorMs -- the note's own onset.
     const liftMul = broshiHopHeightMul(pitch, this._pitchMin, this._pitchMax);
-    this._hop = {
-      anchorMs,
-      h: (16 + 26 * vel) * liftMul * (1 - 0.5 * this._calmLevel),
-      riseMs: 80 / Math.sqrt(liftMul),
-    };
+    if (this._accent === 'touchdown' && this._barLive) {
+      // Touchdown accent: the hop lands ON the note (apex one rise earlier).
+      const riseMs = Math.min(80 / Math.sqrt(liftMul), TOUCHDOWN_MAX_RISE_MS);
+      this._hop = { anchorMs: anchorMs - riseMs, h: (16 + 26 * vel) * liftMul * (1 - 0.5 * this._calmLevel), riseMs };
+    } else {
+      this._hop = {
+        anchorMs,
+        h: (16 + 26 * vel) * liftMul * (1 - 0.5 * this._calmLevel),
+        riseMs: 80 / Math.sqrt(liftMul),
+      };
+    }
     if (vel > 0.5) this._slashPending = vel; // a hard hop throws a Midasus-style slash
 
     // Hard hops sometimes come with a full barrel roll — likelier (and

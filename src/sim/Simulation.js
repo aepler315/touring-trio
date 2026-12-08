@@ -68,6 +68,9 @@ export class Simulation {
     // 'groove' | 'reactive' (settingsRegistry trioGroove): whether the trio's
     // shared beat clock locks to this.songBeat.
     trioGroove = 'groove',
+    // 'apex' | 'touchdown' (settingsRegistry broshiAccent): where Broshi's
+    // hop meets its note while the grid is live.
+    broshiAccent = 'apex',
   } = {}) {
     this.conductor = conductor;
     this.paramBus = paramBus;
@@ -215,7 +218,7 @@ export class Simulation {
       stageW: this.stageW, stageH: this.stageH, groundY: this.stageAnchor.groundY, ground: this.groundField,
       // One song clock for the whole show, and the end of an opening
       // analysis, past which the grid is not trusted.
-      songBeat: this.songBeat, analyzedThroughMs: partialAnalysis ? analyzedThroughMs : null, trioGroove }) : null;
+      songBeat: this.songBeat, analyzedThroughMs: partialAnalysis ? analyzedThroughMs : null, trioGroove, broshiAccent }) : null;
     this.biomes.skyVoyage = this.trio?.midasus.voyage ?? null;
   }
 

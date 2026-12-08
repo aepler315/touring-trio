@@ -81,7 +81,7 @@ export class TrioCastRenderer {
       const floor = projected ? supportAt(f.p.x) : f.yFloor;
       this._drawContactShadow(ctx, contactShadow(f.p.x, floor, floor - f.p.y, f.shadowWidthPx, light, shadowStrength));
     }
-    f.draw(ctx, particleMul, midasusLights);
+    f.draw(ctx, particleMul, midasusLights, perf && Number.isFinite(perf.level) ? perf.level : 0);
     this.drawCount++;
     this.lastDraw = { timeMs: trio.clockMs, midio: 1, broshi: 1,
       midasus: f.voyage.phase === VoyagePhase.DEEP_SPACE ? 0 : 1, voyageActive: f.voyage.active };

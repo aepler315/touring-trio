@@ -26,6 +26,10 @@ export const ANCHOR_MIN_CONFIDENCE = 0.05;
 export const PARTIAL_TAPER_MS = 2000;
 export const TACTUS_MIN_MS = 400;
 export const TACTUS_MAX_MS = 800;
+// M3: a bar with no audible pulse (no RHYTHM onset on any beat) keeps half
+// the pull; a fully clear bar keeps all of it. Floored so a drumless bridge
+// loosens the lock instead of dropping it.
+export const CLARITY_FLOOR = 0.5;
 
 /** Octave factor that moves a grid period into the tactus range. */
 export function tactusFactor(periodMs) {
@@ -55,6 +59,19 @@ export class GridAnchor {
     // What Broshi and later grid consumers read: the felt beat.
     this.beat = { timeMs: 0, periodMs: 500, gridPeriodMs: 500, beatIndex: 0, phase01: 0, numerator: 4,
       confidence: 0, live: false };
+    // M3: the pull strength EnsembleDirector reads when set (setClarity):
+    // confidence x lerp(CLARITY_FLOOR, 1, pulseClarity of the bar). NaN
+    // without a table, and then the ensemble uses `confidence` as before.
+    // `live` never reads it.
+    this.pullConfidence = NaN;
+    this._clarity = null; this._clarityK0 = 0;
+  }
+
+  /** Per-felt-beat pulse clarity (GrooveKit.beatClarity, indexed from felt
+   * beat k0), which weights the pull. */
+  setClarity(byBeat, k0) {
+    this._clarity = byBeat && byBeat.length ? byBeat : null;
+    this._clarityK0 = k0 | 0;
   }
 
   partialTaper(tMs) {
@@ -82,6 +99,11 @@ export class GridAnchor {
     const beats = (tMs - s.anchorMs) / this.periodMs;
     b.beatIndex = Math.floor(beats); b.phase01 = s.freeTime ? 0 : beats - b.beatIndex;
     b.numerator = s.numerator; b.confidence = this.confidence; b.live = this.live;
+    const table = this._clarity;
+    if (table) {
+      const k = Math.min(table.length - 1, Math.max(0, b.beatIndex - this._clarityK0));
+      this.pullConfidence = this.confidence * (CLARITY_FLOOR + (1 - CLARITY_FLOOR) * table[k]);
+    }
     return this;
   }
 

@@ -65,6 +65,12 @@ const ANCHOR_MIN_CONFIDENCE = 0.05; // below this the anchor is treated as absen
 // detune*(1-conf)/(14*conf) covers only the detune; for the companions the
 // Kuramoto pull toward the group mean adds to it.
 const ANCHOR_PULL_RATE_GROOVE = 14;
+// Groove lock only: when the grid goes live or stops being live, the natural
+// period moves between the kick EMA and the grid period over one grid beat
+// (log-linear), instead of stepping in one tick (M3; the real mix leaves the
+// live grid at 140 s and returns at 160 s, a 600 <-> 1015 ms step). Once the
+// ramp is done the expression is exactly the un-ramped one.
+const LOCK_RAMP_BEATS = 1;
 
 // Shared build-up swell: HypeDirector.buildUp (a crescendo read, not just
 // the rare drop-triggered surge) modulates a scale term every character
@@ -119,6 +125,11 @@ export class EnsembleDirector {
     this._tumbleX = [0, 0, 0];
     this._tumbleY = [0, 0, 0];
     this._buildUp = 0; // HypeDirector.buildUp, read by swell(i)
+    // Groove lock ramp (LOCK_RAMP_BEATS): 1 = natural period on the grid,
+    // 0 = on the kick EMA. NaN until the first update, which starts it at
+    // that step's live state.
+    this._lockBlend = NaN;
+    this._lockPeriodMs = 500; // the grid period last seen live
   }
 
   /** Ease this performer's presence weight toward w01 (0..1) over ~1.5s. */
@@ -216,9 +227,27 @@ export class EnsembleDirector {
     // frequency toward the player's period too -- otherwise the phase pull
     // below fights a base rate still set by the chart's beat.
     const lock = this.grooveLock && anchorLive;
-    const effectivePeriodMs = lock ? anchor.periodMs
+    let effectivePeriodMs = lock ? anchor.periodMs
       : anchorLive ? lerp(beatPeriodMs || 500, anchor.periodMs, anchorConf) : (beatPeriodMs || 500);
-    const detuneGain = lock ? 1 - anchorConf : 1;
+    if (this.grooveLock) {
+      if (lock) this._lockPeriodMs = anchor.periodMs;
+      const target = lock ? 1 : 0;
+      if (Number.isNaN(this._lockBlend)) this._lockBlend = target;
+      else {
+        const maxStep = (dtSec * 1000) / (LOCK_RAMP_BEATS * Math.max(1, this._lockPeriodMs));
+        this._lockBlend += clamp(target - this._lockBlend, -maxStep, maxStep);
+      }
+      const b = this._lockBlend;
+      if (b > 0 && b < 1) {
+        const kickPeriod = beatPeriodMs || 500;
+        effectivePeriodMs = Math.exp(lerp(Math.log(kickPeriod), Math.log(this._lockPeriodMs), b));
+      } else if (b >= 1 && !lock) effectivePeriodMs = this._lockPeriodMs;
+    }
+    // A live grid's pull and detune read its pulse-clarity-weighted
+    // confidence when it offers one (GridAnchor.pullConfidence, M3); the
+    // live decision above keeps the plain confidence.
+    const lockConf = lock && Number.isFinite(anchor.pullConfidence) ? clamp01(anchor.pullConfidence) : anchorConf;
+    const detuneGain = lock ? 1 - lockConf : 1;
     const omega0 = TWO_PI / Math.max(0.25, effectivePeriodMs / 1000);
     // Read-only: the natural period this step ran at (tests, sync review).
     this.naturalPeriodMs = effectivePeriodMs;
@@ -253,7 +282,7 @@ export class EnsembleDirector {
     // The anchor pull itself: each character eases toward basePhase +
     // its own offset, at a rate scaled by how confident the anchor is.
     if (anchorLive) {
-      const pullRate = (lock ? ANCHOR_PULL_RATE_GROOVE : ANCHOR_PULL_RATE) * anchorConf;
+      const pullRate = lock ? ANCHOR_PULL_RATE_GROOVE * lockConf : ANCHOR_PULL_RATE * anchorConf;
       const basePhase = anchor.phaseRad(nowMs);
       for (let i = 0; i < 3; i++) {
         const target = ((basePhase + ANCHOR_OFFSET[i]) % TWO_PI + TWO_PI) % TWO_PI;

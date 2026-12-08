@@ -8,6 +8,7 @@ import { mulberry32, clamp, smoothstep } from '../utils/math.js';
 import { ModalRing } from '../render/oscillators.js';
 import { kickEnv } from '../world/MountainChoreo.js';
 import { visualNow } from '../core/ChoreoClock.js';
+import { metricWeight, swingPhase } from './GrooveMap.js';
 
 const TRICK_HANG_START = 0.35; // matches JumpController's A
 const TRICK_HANG_END = 0.65;   // matches JumpController's A+B
@@ -57,6 +58,18 @@ const COIL_WIDEN = 0.06;
 const COIL_LEAN_DEG = -4;
 const STOMP_PREDIP = 0.06;
 const STOMP_PREDIP_MS = 40;
+// Kit-to-body (Groove Lock M3), only while the grid is live: a sway across
+// the bar, a forward nod on the backbeat snare and a squint with it, the
+// skip on the swung eighth, and the per-beat dip weighted by the metre.
+const TWO_PI = Math.PI * 2;
+const BAR_SWAY_BASE_DEG = 2, BAR_SWAY_INTENSITY_DEG = 7;
+export const NOD_DEG = 6;
+const NOD_ATTACK_MS = 30, NOD_DECAY_MS = 90;
+const NOD_SQUINT = 0.3;
+// The metre weights the per-beat dip from this floor up (not in the plan:
+// the raw metric weight, .35 on weak beats, drops their dip under what
+// reads as a beat; Midio's BAS on the generated groove fell .725 -> .572).
+const DIP_WEAK_FLOOR = 0.5;
 
 // Calm/idle behavior (follow-up item 3): distinctly relaxed vs. energetic
 // sections, but never inert. Gated to !airborne so it never fights a trick.
@@ -116,6 +129,24 @@ export class MidioPerformer {
     this._lastJumpStartMs = -Infinity;  // landing-tie relaunches never un-air, but they are still new jumps
     this._stompMs = -Infinity;          // the latest grammar stomp kick (GrooveMap) and its depth
     this._stompAmp = 0;
+    this.nodEnv = 0;  // M3 backbeat nod envelope (vel-weighted, 0..1), 0 off the live grid
+    this.squint = 0;  // M3: how far the nod narrows his eye (TrioGaze openness)
+  }
+
+  /** The backbeat nod envelope at nowMs (vel-weighted): a 30 ms rise into
+   * each nod snare, then exp(-t/90), closed-form over the kit's immutable
+   * nod list (cursor = the first nod after nowMs). */
+  static nodEnvelope(kit, cursor, nowMs) {
+    let env = 0;
+    if (cursor > 0) {
+      const age = nowMs - kit.nodTimes[cursor - 1];
+      if (age >= 0 && age < 5 * NOD_DECAY_MS) env += kit.nodVel[cursor - 1] * Math.exp(-age / NOD_DECAY_MS);
+    }
+    if (cursor < kit.nodTimes.length) {
+      const to = kit.nodTimes[cursor] - nowMs;
+      if (to > 0 && to < NOD_ATTACK_MS) env += kit.nodVel[cursor] * (1 - to / NOD_ATTACK_MS);
+    }
+    return env;
   }
 
   /** A kick the jump grammar keeps him grounded for (GrooveMap STOMP):
@@ -174,9 +205,16 @@ export class MidioPerformer {
   /** @param {object|null} [groove] the trio's jump grammar for this step
    *  (TrioPerformance): `launchGrammar` (the latest launch kick was the
    *  grammar's), `trickOk` / `heatOpen` for that launch, `nextLaunchMs` /
-   *  `coilMs`, `nextStompMs` / `nextStompAmp`. Null keeps the old path. */
-  update(nowMs, dtSec, midio, jump, comboSystem, calmLevel = 0, ensemble = null, holdState = null, groove = null) {
+   *  `coilMs`, `nextStompMs` / `nextStompAmp`. Null keeps the old path.
+   *  @param {object|null} [kitCtx] the kit and the bar (M3), only while the
+   *  grid is live: `bar` (phase01, barPhase01, pos, posNear, numerator,
+   *  intensity, swing, downbeatConfidence), `kit`, `nodIdx`. Null keeps
+   *  today's grounded strut. */
+  update(nowMs, dtSec, midio, jump, comboSystem, calmLevel = 0, ensemble = null, holdState = null, groove = null, kitCtx = null) {
     this.modal.update(dtSec);
+    // Backbeat nod (M3): grounded only; in the air the tricks own his turn.
+    this.nodEnv = kitCtx && !jump.airborne ? MidioPerformer.nodEnvelope(kitCtx.kit, kitCtx.nodIdx, nowMs) : 0;
+    this.squint = NOD_SQUINT * Math.min(1, this.nodEnv);
     const justLaunched = jump.airborne && jump.jumpStartMs !== this._lastJumpStartMs;
     if (jump.airborne) this._lastJumpStartMs = jump.jumpStartMs;
     else this._lastJumpStartMs = -Infinity;
@@ -293,14 +331,31 @@ export class MidioPerformer {
       const s = Math.sin(theta);
       const strutAmp = STRUT_DEG * (1 - 0.6 * calmLevel);
       const swayAmp = CALM_SWAY_DEG * calmLevel;
-      // Second harmonic: a little offbeat skip that only shows when the
-      // section is running hot — the strut turns into a groove.
-      const skip = SKIP_DEG * (1 - calmLevel) * Math.sin(2 * theta + 0.6);
-      midio.leanDeg += strutAmp * s * s * s + swayAmp * Math.sin(theta / 2 + 1.7) + skip;
-      // The scale dip yields to the flourish window, which owns scale outright.
-      if (nowMs >= this._flourishUntilMs) {
-        const beatHit = Math.max(0, Math.cos(theta));
-        midio.scaleY *= 1 - STOMP_DIP * (1 - calmLevel) * beatHit * beatHit * beatHit;
+      if (kitCtx) {
+        // Live grid (M3): the skip lands on the swung eighth, he sways once
+        // every two beats (once a bar in 3/4, so a waltz reads down-up-up),
+        // nods into the backbeat snare, and the per-beat dip is weighted by
+        // the metre (deepest on the 1).
+        const bar = kitCtx.bar;
+        const skip = SKIP_DEG * (1 - calmLevel) * Math.sin(2 * TWO_PI * swingPhase(theta / TWO_PI, bar.swing) + 0.6);
+        const sway = (BAR_SWAY_BASE_DEG + BAR_SWAY_INTENSITY_DEG * bar.intensity)
+          * Math.sin(TWO_PI * bar.barPhase01 * (bar.numerator === 3 ? 1 : 2));
+        midio.leanDeg += strutAmp * s * s * s + swayAmp * Math.sin(theta / 2 + 1.7) + skip + sway + NOD_DEG * this.nodEnv;
+        if (nowMs >= this._flourishUntilMs) {
+          const beatHit = Math.max(0, Math.cos(theta));
+          const w = DIP_WEAK_FLOOR + (1 - DIP_WEAK_FLOOR) * metricWeight(bar.posNear, bar.numerator, bar.downbeatConfidence);
+          midio.scaleY *= 1 - STOMP_DIP * (1 - calmLevel) * beatHit * beatHit * beatHit * w;
+        }
+      } else {
+        // Second harmonic: a little offbeat skip that only shows when the
+        // section is running hot — the strut turns into a groove.
+        const skip = SKIP_DEG * (1 - calmLevel) * Math.sin(2 * theta + 0.6);
+        midio.leanDeg += strutAmp * s * s * s + swayAmp * Math.sin(theta / 2 + 1.7) + skip;
+        // The scale dip yields to the flourish window, which owns scale outright.
+        if (nowMs >= this._flourishUntilMs) {
+          const beatHit = Math.max(0, Math.cos(theta));
+          midio.scaleY *= 1 - STOMP_DIP * (1 - calmLevel) * beatHit * beatHit * beatHit;
+        }
       }
     }
 

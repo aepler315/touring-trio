@@ -36,7 +36,7 @@ export class TrioPerformance {
   constructor({ timeline = [], durationMs = 0, bpm = 120, barGrid = [], beatMetadata = null,
     energyCurves = null, paramBus, seed = 315, stageW = 1280, stageH = 720,
     particleMul = 1, ground = null, groundY = stageH * 625 / 720, sections = [], dropCues = [],
-    songBeat = null, analyzedThroughMs = null, trioGroove = 'groove' } = {}) {
+    songBeat = null, analyzedThroughMs = null, trioGroove = 'groove', broshiAccent = 'apex' } = {}) {
     this.song = { timeline, durationMs, bpm, barGrid, ...beatMetadata };
     // One song clock: Simulation hands over its own transport; standalone
     // use builds the identical one (same expression as Simulation.js).
@@ -71,8 +71,21 @@ export class TrioPerformance {
     // decided once from the analysis. Only where the grid is live; a song
     // whose grid never goes live keeps no map and runs today's kicks.
     const groove = this.grid ? new GrooveMap({ kicks: this.kicks, timeline, transport: this.songBeat,
-      analyzedThroughMs: this.analyzedThroughMs, energyCurves, downbeatConfidence: beatMetadata?.downbeatConfidence }) : null;
+      analyzedThroughMs: this.analyzedThroughMs, energyCurves, downbeatConfidence: beatMetadata?.downbeatConfidence,
+      durationMs }) : null;
     this.groove = groove && groove.grammarKicks > 0 ? groove : null;
+    // The kit and the bar (M3, GrooveMap part 2): kept whenever the grid
+    // exists, grammar kicks or not. Its terms only run on steps where the
+    // grid is live; otherwise every body takes today's expression.
+    this.kit = groove ? groove.kit : null;
+    if (this.grid && this.kit) this.grid.setClarity(this.kit.beatClarity, this.kit.beatK0);
+    this._bar = { phase01: 0, barPhase01: 0, pos: 0, posNear: 0, numerator: 4, intensity: 0, swing: .5,
+      downbeatConfidence: groove ? groove.downbeatConfidence : .5 };
+    this._kitCtx = { bar: this._bar, kit: this.kit, hatIdx: 0, nodIdx: 0 };
+    // Broshi's hop accent (settingsRegistry broshiAccent): 'apex' puts the
+    // top of his hop on the note (today), 'touchdown' his landing. Only in
+    // groove mode, and only while the grid is live (Broshi._startHop).
+    this.broshiAccent = this.grid && broshiAccent === 'touchdown' ? 'touchdown' : 'apex';
     // A grammar take-off (GrooveMap LAUNCH): the grammar already chose this
     // kick (no halftime ghosting), the jump lands on exactly the kick
     // GrooveMap scheduled (landAtMs, set per take-off on this reused object),
@@ -113,6 +126,7 @@ export class TrioPerformance {
     this.hype = new HypeDirector();
     this._swellGate = 0;
     this._launchCursor = 0; this._stompCursor = 0;
+    this._hatCursor = 0; this._nodCursor = 0;
     const g = this._grooveCtx;
     g.launchGrammar = g.trickOk = g.heatOpen = false; g.launchSeq = 0;
     g.nextLaunchMs = g.nextStompMs = Infinity; g.coilMs = g.nextStompAmp = 0;
@@ -125,7 +139,8 @@ export class TrioPerformance {
     const bassLane = this.song.timeline.some(e => e.lane === Lane.BROSHI);
     const melodyLane = this.song.timeline.some(e => e.lane === Lane.MIDASUS);
     this.broshi = new Broshi(this.conductor, this.paramBus, { seed: this.seed + 1,
-      hopFilter: e => bassLane ? e.lane === Lane.BROSHI : e.role === 'BASS' });
+      hopFilter: e => bassLane ? e.lane === Lane.BROSHI : e.role === 'BASS',
+      groove: !!this.grid, accent: this.broshiAccent });
     this.midasus = new Midasus(this.song.timeline, this.midio, { seed: this.seed + 2,
       stageW: this.w, stageH: this.h, groundY: this.midio.groundY, ceilingY: 70,
       noteFilter: e => Number.isFinite(e.tMs) && Number.isFinite(e.pitch) && Number.isFinite(e.vel)
@@ -246,6 +261,8 @@ export class TrioPerformance {
       const maxStep = SWELL_GATE_SLEW_PER_S * dt;
       this._swellGate += Math.max(-maxStep, Math.min(maxStep, target - this._swellGate));
     }
+    // The kit and the bar for this step (M3), null unless the grid is live.
+    const kitCtx = this.kit ? this._updateKit(nowMs, gridLive ? grid.beat : null) : null;
     if (gridLive) this.ensemble.update(nowMs, dt, this.vibe, this.jump.beatPeriodMs, grid, this.hype.buildUp * this._swellGate);
     else if (this._swellGate > 0) this.ensemble.update(nowMs, dt, this.vibe, this.jump.beatPeriodMs, null, this.hype.buildUp * this._swellGate);
     else this.ensemble.update(nowMs, dt, this.vibe, this.jump.beatPeriodMs);
@@ -274,8 +291,9 @@ export class TrioPerformance {
       g.coilMs = this._launchCursor < gm.coilMs.length ? gm.coilMs[this._launchCursor] : 0;
       g.nextStompMs = this._stompCursor < gm.stompTimes.length ? gm.stompTimes[this._stompCursor] : Infinity;
       g.nextStompAmp = this._stompCursor < gm.stompAmps.length ? gm.stompAmps[this._stompCursor] : 0;
-      this.performer.update(nowMs, dt, this.midio, this.jump, PERFORMANCE, this.calm.level, this.ensemble, null, g);
-    } else this.performer.update(nowMs, dt, this.midio, this.jump, PERFORMANCE, this.calm.level, this.ensemble);
+      this.performer.update(nowMs, dt, this.midio, this.jump, PERFORMANCE, this.calm.level, this.ensemble, null, g, kitCtx);
+    } else if (kitCtx) this.performer.update(nowMs, dt, this.midio, this.jump, PERFORMANCE, this.calm.level, this.ensemble, null, null, kitCtx);
+    else this.performer.update(nowMs, dt, this.midio, this.jump, PERFORMANCE, this.calm.level, this.ensemble);
     const common = { justClean: false, justLanded: !!this.jump.pendingLanding, midioAirborne: this.jump.airborne,
       discCue: this.ensemble.discCue, phase: this.ensemble.phase(1), melt: 0,
       // free: they roam their own plan rather than holding formation
@@ -286,7 +304,10 @@ export class TrioPerformance {
       stageW: this.w, worldSpeed: 220, epic: this.vibe.epic, midioY: this.midio.y,
       // Shared build-up swell (1 unless the grid is live and building) and
       // the felt beat, null when the grid is not live (Broshi.js).
-      swell: this.ensemble.swell(1), beat: gridLive ? grid.beat : null };
+      swell: this.ensemble.swell(1), beat: gridLive ? grid.beat : null,
+      // M3: the bar (rotated, re-centred) and the kit's onsets, null unless
+      // the grid is live (Broshi.js, Midasus.js).
+      bar: kitCtx ? kitCtx.bar : null, kit: kitCtx ? this.kit : null, hatIdx: kitCtx ? kitCtx.hatIdx : 0 };
     // Midio's own place on the world's ground: Broshi's spring (and a
     // burrow's hole) are measured from it, and Simulation lands the kick
     // glow and ground pulses there, under him rather than at the origin.
@@ -308,7 +329,7 @@ export class TrioPerformance {
     this._lookB.x = b.renderX; this._lookB.y = b.groundY - b.hopY - 30;
     this._lookF.x = f.p.x; this._lookF.y = voyage.active ? -200 : f.p.y;
     this.gaze.aim(plan, nowMs, this.midio.screenX, this.midio.groundY - this.midio.y - 40,
-      b.burrow.depth > .02 ? null : this._lookB, this._lookF);
+      b.burrow.depth > .02 ? null : this._lookB, this._lookF, kitCtx ? this.performer.squint : 0);
     // While she is away the ensemble feels the hole she leaves.
     this.ensemble.setPresence(2, voyage.active ? 0 : 1);
     // The atlas glints on the kicks as they are HEARD: this step's own
@@ -321,6 +342,30 @@ export class TrioPerformance {
       this._atlasDetonated = true;
       voyage.detonateAtlas(nowMs);
     }
+  }
+
+  /** The kit cursors (always advanced, so they are right when the grid
+   * returns) and, while the grid is live, this step's bar. Returns the kit
+   * context, or null when the grid is not live or the kit has no live beat
+   * here. */
+  _updateKit(nowMs, beat) {
+    const kit = this.kit, ctx = this._kitCtx;
+    while (this._hatCursor < kit.hatTimes.length && kit.hatTimes[this._hatCursor] <= nowMs) this._hatCursor++;
+    while (this._nodCursor < kit.nodTimes.length && kit.nodTimes[this._nodCursor] <= nowMs) this._nodCursor++;
+    ctx.hatIdx = this._hatCursor; ctx.nodIdx = this._nodCursor;
+    if (!beat) return null;
+    const x = beat.beatIndex + beat.phase01 - kit.phaseShift;
+    const k = Math.floor(x), idx = kit.index(k);
+    if (idx < 0) return null;
+    const pos = kit.beatPos[idx];
+    if (pos < 0) return null;
+    const bar = this._bar, num = kit.beatNum[idx], ph = x - k;
+    bar.phase01 = ph; bar.numerator = num; bar.pos = pos;
+    bar.barPhase01 = (pos + ph) / num;
+    const near = kit.beatPos[kit.index(Math.round(x))];
+    bar.posNear = near >= 0 ? near : (pos + (ph >= .5 ? 1 : 0)) % num;
+    bar.intensity = kit.beatIntensity[idx]; bar.swing = kit.beatSwing[idx];
+    return ctx;
   }
 
   /** Ground height under screen x, on the ground the world draws. */

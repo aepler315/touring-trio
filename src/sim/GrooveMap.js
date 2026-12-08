@@ -159,7 +159,7 @@ export class GrooveMap {
    *   ('launch' is the plan's literal reading, kept for measurement)
    */
   constructor({ kicks = [], timeline = [], transport, analyzedThroughMs = null, energyCurves = null,
-    downbeatConfidence = null, accentAt = 'landing' } = {}) {
+    downbeatConfidence = null, accentAt = 'landing', durationMs = null } = {}) {
     const n = kicks.length;
     this.accentAt = accentAt === 'launch' ? 'launch' : 'landing';
     this.downbeatConfidence = Number.isFinite(downbeatConfidence) ? downbeatConfidence : .5;
@@ -395,6 +395,8 @@ export class GrooveMap {
     this.coilMs = Float64Array.from(launchIdx, i => Math.min(COIL_MAX_MS, COIL_PERIOD_FRACTION * period[i]));
     this.stompTimes = Float64Array.from(stompIdx, i => times[i]);
     this.stompAmps = Float64Array.from(stompIdx, i => this.stompAmp[i]);
+    // Part 2 (M3): the kit and the bar, on the same re-centred, rotated grid.
+    this.kit = new GrooveKit({ timeline, transport, analyzedThroughMs, energyCurves, shift, rotation, durationMs });
   }
 }
 
@@ -427,4 +429,162 @@ export function estimateRotation(timeline, transport, analyzedThroughMs, shift, 
   let best = 0, bestScore = base;
   for (let r = 1; r < numerator; r++) { const s = scoreOf(r); if (s > bestScore) { best = r; bestScore = s; } }
   return best !== 0 && bestScore > base * (1 + PHASE_MARGIN) ? best : 0;
+}
+
+// ---- Part 2 (Groove Lock M3): the kit and the bar, for the bodies between hits.
+//
+// GrooveKit is built with every GrooveMap, from the same immutable analysis,
+// re-centring (phaseShift) and bar rotation, whether or not the grammar has
+// any kicks to schedule. Indexed by the felt beat k, where k counts the
+// re-centred felt beats GridAnchor gives the trio (GrooveMap's `beat`):
+//   beatPos      k's place in the (rotated) bar, -1 where the grid is not live
+//   beatClarity  pulseClarity of k's bar: share of the bar's live felt beats
+//                with any RHYTHM onset within 70 ms
+//   beatIntensity  I_bar = clamp01(.6 * mean globalEnergyNorm + .4 * pulseClarity),
+//                energy sampled on each beat and half beat of the bar
+//   beatSwing    the swing ratio r of k's 8-bar window (swingRatio below)
+// and the onsets the bodies answer, ascending:
+//   nod*         SNARE onsets with vel >= .3 on the grid (within .12 beat) at
+//                the backbeat: pos 1 or 3 in 4/4, 1 or 2 in 3/4
+//   hat*         HAT onsets at least 100 ms apart
+// Snare and hat are the analyser's drum classes (OnsetDetector: pitch 38 /
+// 42 on a non-kick RHYTHM onset; SNARE is its fallback class).
+export const SWING_WINDOW_BARS = 8;
+export const SWING_MIN_ONSETS = 12;
+export const SWING_MAX_IQR = .08;
+export const SWING_MAX = .70;
+// The [.5, .8) selection keeps only the late half of straight eighths'
+// timing jitter, which biases their median just above .5: a ratio below
+// this reads as straight (not in the plan).
+export const SWING_STRAIGHT_BELOW = .53;
+// Friberg and Sundstrom: the swung "and" stays at least 100 ms before the next beat.
+const SWING_OFFBEAT_FLOOR_MS = 100;
+export const NOD_MIN_VEL = .3;
+export const HAT_MIN_GAP_MS = 100;
+const SNARE_PITCH = 38, HAT_PITCH = 42;
+const BACKBEAT = Object.freeze({ 4: Object.freeze([1, 3]), 3: Object.freeze([1, 2]) });
+
+/** Swung phase (plan M3): the first `r` of the beat maps to its first half,
+ * the rest to the second, so an eighth-note shape lands on the swung "and".
+ * r = .5 is the identity. */
+export function swingPhase(phase01, r = .5) {
+  return phase01 < r ? .5 * phase01 / r : .5 + .5 * (phase01 - r) / (1 - r);
+}
+
+/** The swing ratio of one window's off-beat onset phases (each in [.5,.8)):
+ * the median when there are at least SWING_MIN_ONSETS and their IQR is under
+ * SWING_MAX_IQR, else .5; clamped to [.5, min(SWING_MAX, maxRatio)], and .5
+ * below SWING_STRAIGHT_BELOW. */
+export function swingRatio(phases, maxRatio = SWING_MAX) {
+  if (phases.length < SWING_MIN_ONSETS) return .5;
+  const s = Float64Array.from(phases).sort();
+  const q = (p) => s[Math.min(s.length - 1, Math.max(0, Math.round(p * (s.length - 1))))];
+  if (q(.75) - q(.25) >= SWING_MAX_IQR) return .5;
+  const r = Math.max(.5, Math.min(SWING_MAX, maxRatio, q(.5)));
+  return r < SWING_STRAIGHT_BELOW ? .5 : r;
+}
+
+export class GrooveKit {
+  constructor({ timeline = [], transport, analyzedThroughMs = null, energyCurves = null, shift = 0, rotation = 0,
+    durationMs = null } = {}) {
+    const anchor = new GridAnchor(transport, { analyzedThroughMs });
+    const f = anchor.tactus;
+    const endMs = Number.isFinite(durationMs) && durationMs > 0 ? durationMs : (timeline.at(-1)?.tMs ?? 0) + 1000;
+    const energyAt = (t) => energyCurves?.globalEnergyNorm?.(t) ?? energyCurves?.globalEnergy?.(t) ?? 0;
+    const rhythm = timeline.filter(e => e.role === 'RHYTHM' && Number.isFinite(e.tMs)).map(e => e.tMs).sort((a, b) => a - b);
+    // Felt beat times, segment by segment, exactly as GridAnchor counts them:
+    // beat k (re-centred) sounds at anchorMs + (k + shift) * felt period.
+    const segs = transport.segments, snap = {};
+    const beats = new Map();
+    for (let i = 0; i < segs.length; i++) {
+      const start = i === 0 ? 0 : segs[i].tMs;
+      const end = i + 1 < segs.length ? Math.min(endMs, segs[i + 1].tMs) : endMs;
+      if (end <= start) continue;
+      const s = transport.writeSnapshot(start, snap);
+      const pf = s.periodMs * f, a0 = s.anchorMs;
+      for (let k = Math.ceil((start - a0) / pf - shift); ; k++) {
+        const t = a0 + (k + shift) * pf;
+        if (t >= end) break;
+        if (t >= start) beats.set(k, { t, pf });
+      }
+    }
+    const ks = [...beats.keys()].sort((a, b) => a - b);
+    const k0 = this.beatK0 = ks.length ? ks[0] : 0;
+    const nBeats = ks.length ? ks.at(-1) - k0 + 1 : 0;
+    this.beatPos = new Int8Array(nBeats).fill(-1);
+    this.beatNum = new Uint8Array(nBeats).fill(4);
+    this.beatClarity = new Float32Array(nBeats);
+    this.beatIntensity = new Float32Array(nBeats);
+    this.beatSwing = new Float32Array(nBeats).fill(.5);
+    const beatBar = new Float64Array(nBeats).fill(NaN);
+    const bars = new Map(); // bar -> { beats, hits, e, eN }
+    for (const k of ks) {
+      const { t, pf } = beats.get(k);
+      const a = anchor.update(t);
+      if (!a.live) continue;
+      const num = a.beat.numerator, idx = k - k0;
+      const pos = (((k - rotation) % num) + num) % num, bar = Math.floor((k - rotation) / num);
+      this.beatPos[idx] = pos; this.beatNum[idx] = num; beatBar[idx] = bar;
+      let B = bars.get(bar);
+      if (!B) bars.set(bar, B = { beats: 0, hits: 0, e: 0, eN: 0 });
+      B.beats++;
+      const j = firstAtOrAfter(rhythm, t - PULSE_WINDOW_MS);
+      if (j < rhythm.length && rhythm[j] <= t + PULSE_WINDOW_MS) B.hits++;
+      B.e += energyAt(Math.max(0, t)) + energyAt(Math.max(0, t + pf / 2)); B.eN += 2;
+    }
+    for (let idx = 0; idx < nBeats; idx++) {
+      const B = bars.get(beatBar[idx]);
+      if (!B) continue;
+      const clarity = B.beats ? B.hits / B.beats : 0;
+      this.beatClarity[idx] = clarity;
+      this.beatIntensity[idx] = clamp01(.6 * (B.eN ? B.e / B.eN : 0) + .4 * clarity);
+    }
+    // Swing per 8-bar window, from hat and snare phases in [.5, .8).
+    const windows = new Map(); // window -> { phases, maxRatio }
+    const hats = [], nods = [];
+    for (const e of timeline) {
+      if (e.role !== 'RHYTHM' || e.kick || !Number.isFinite(e.tMs) || !Number.isFinite(e.vel)) continue;
+      if (e.pitch !== SNARE_PITCH && e.pitch !== HAT_PITCH) continue;
+      const a = anchor.update(e.tMs);
+      if (!a.live) continue;
+      const b = a.beat, x = b.beatIndex + b.phase01 - shift, num = b.numerator;
+      const kf = Math.floor(x), ph = x - kf;
+      if (ph >= .5 && ph < .8) {
+        const w = Math.floor(Math.floor((kf - rotation) / num) / SWING_WINDOW_BARS);
+        let W = windows.get(w);
+        if (!W) windows.set(w, W = { phases: [], maxRatio: SWING_MAX });
+        W.phases.push(ph);
+        W.maxRatio = Math.min(W.maxRatio, 1 - SWING_OFFBEAT_FLOOR_MS / b.periodMs);
+      }
+      if (e.pitch === HAT_PITCH) hats.push(e);
+      else if (e.vel >= NOD_MIN_VEL) {
+        const near = Math.round(x);
+        const pos = (((near - rotation) % num) + num) % num;
+        if (Math.abs(x - near) < ON_GRID_TOL && BACKBEAT[num]?.includes(pos)) nods.push(e);
+      }
+    }
+    this.windowSwing = new Map();
+    for (const [w, W] of windows) this.windowSwing.set(w, swingRatio(W.phases, W.maxRatio));
+    for (let idx = 0; idx < nBeats; idx++) {
+      if (Number.isNaN(beatBar[idx])) continue;
+      const r = this.windowSwing.get(Math.floor(beatBar[idx] / SWING_WINDOW_BARS));
+      if (r !== undefined) this.beatSwing[idx] = r;
+    }
+    hats.sort((a, b) => a.tMs - b.tMs);
+    const keptHats = [];
+    for (const h of hats) if (!keptHats.length || h.tMs - keptHats.at(-1).tMs >= HAT_MIN_GAP_MS) keptHats.push(h);
+    this.hatTimes = Float64Array.from(keptHats, h => h.tMs);
+    this.hatVel = Float64Array.from(keptHats, h => h.vel);
+    nods.sort((a, b) => a.tMs - b.tMs);
+    this.nodTimes = Float64Array.from(nods, e => e.tMs);
+    this.nodVel = Float64Array.from(nods, e => e.vel);
+    this.phaseShift = shift; this.rotation = rotation;
+  }
+
+  /** Index into the beat tables of re-centred felt beat k, clamped (-1 when
+   * the song has no felt beats). */
+  index(k) {
+    const n = this.beatPos.length;
+    return n ? Math.min(n - 1, Math.max(0, k - this.beatK0)) : -1;
+  }
 }

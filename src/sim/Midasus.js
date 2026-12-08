@@ -37,6 +37,24 @@ const DISC_SCALE_PEAK = 1.9; // both axes together -- see draw()'s presScale
 // note so she's arriving as it sounds -- the impact FX (burst/slash/pulse)
 // wait for the note's own heard moment.
 const ANTICIPATE_MS = 140;
+// Kit-to-body (Groove Lock M3), only while the grid is live (ensemble.bar):
+// her bank sways on her phase and across the bar, and her tips twinkle on
+// the hats (draw time, at most TWINKLE_MAX strokes, scaled by particleMul,
+// off at quality level >= TWINKLE_OFF_LEVEL).
+const TWO_PI = Math.PI * 2;
+const BANK_BEAT_GAIN = 0.06, BANK_BAR_GAIN = 0.10;
+const TWINKLE_MAX = 3;
+export const TWINKLE_OFF_LEVEL = 4;
+const TWINKLE_DECAY_MS = 80;
+const TWINKLE_ALPHA = 0.6;
+
+/** Stateless 32-bit hash of an onset time, for render-only choices. */
+function onsetHash(tMs, salt) {
+  let h = (Math.round(tMs * 8) ^ Math.imul(salt + 1, 0x9e3779b1)) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x7feb352d) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 0x846ca68b) >>> 0;
+  return (h ^ (h >>> 16)) >>> 0;
+}
 
 export class Midasus {
   /**
@@ -119,6 +137,10 @@ export class Midasus {
     // instrument scores (TrioSyncScore midasusBank).
     this.bank = 0;
     this.bankBeat = 0;
+    // M3 hat twinkle: the kit (only while the grid is live) and the count of
+    // its hats heard by this step, read at draw time.
+    this._kit = null;
+    this._hatIdx = 0;
     this._pirouetteStartMs = -Infinity;
     this._pirouetteGate = new FlourishGate({
       minGapMs: PIROUETTE_MIN_GAP_MS, chance: PIROUETTE_CHANCE,
@@ -410,9 +432,48 @@ export class Midasus {
     // Banking: she rolls into her darts like something with mass, and her
     // pulse breathes on her ensemble phase -- in step when the trio locks.
     // tilt: tipping toward whoever she's come to see.
-    this.bankBeat = this._ens ? 0.08 * Math.sin(this._ens.phase) : 0;
+    const bar = this._ens && this._ens.bar;
+    if (bar) {
+      // Live grid (M3): a lighter sway on her phase plus one across the bar
+      // that grows with the bar's intensity.
+      this.bankBeat = BANK_BEAT_GAIN * Math.cos(this._ens.phase) + BANK_BAR_GAIN * bar.intensity * Math.sin(TWO_PI * bar.barPhase01);
+    } else this.bankBeat = this._ens ? 0.08 * Math.sin(this._ens.phase) : 0;
+    this._kit = bar ? this._ens.kit : null;
+    this._hatIdx = bar ? this._ens.hatIdx : 0;
     this.bank = clamp(this.v.x * BANK_GAIN, -BANK_MAX, BANK_MAX)
       + (this._ens ? this.bankBeat + (this._ens.tilt || 0) : 0);
+  }
+
+  /** Hat twinkle (M3): a small cross at one of her six tips for each of
+   * the latest hats, alpha .6 * vel * exp(-age / 80), at most
+   * round(TWINKLE_MAX * particleMul) strokes. Closed-form in heard time over
+   * the kit's immutable hat list; the tip comes from a stateless hash of the
+   * hat's onset, so drawing twice draws the same. */
+  _drawTwinkle(ctx, particleMul, rot, scale) {
+    const kit = this._kit, max = Math.min(TWINKLE_MAX, Math.round(TWINKLE_MAX * particleMul));
+    if (!kit || max <= 0) return;
+    const vNow = visualNow(this._nowMs || 0, this.visualLagMs);
+    let drawn = 0;
+    for (let c = this._hatIdx - 1; c >= 0 && drawn < max; c--) {
+      const age = vNow - kit.hatTimes[c];
+      if (age < 0) continue;
+      if (age >= 5 * TWINKLE_DECAY_MS) break;
+      const alpha = TWINKLE_ALPHA * kit.hatVel[c] * Math.exp(-age / TWINKLE_DECAY_MS);
+      if (alpha < 0.01) continue;
+      const tip = onsetHash(kit.hatTimes[c], 7) % 6;
+      const a = rot + ((-90 + 60 * tip) * Math.PI) / 180;
+      const r = MIDASUS_HEX_R * scale;
+      const x = this.p.x + Math.cos(a) * r, y = this.p.y + Math.sin(a) * r;
+      const len = 4 + 5 * kit.hatVel[c];
+      if (drawn === 0) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; ctx.lineWidth = 1.6; }
+      ctx.strokeStyle = `hsla(${this.hue},60%,88%,${alpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.moveTo(x - len, y); ctx.lineTo(x + len, y);
+      ctx.moveTo(x, y - len); ctx.lineTo(x, y + len);
+      ctx.stroke();
+      drawn++;
+    }
+    if (drawn) ctx.restore();
   }
 
   /** Current on-screen width in px -- pulses in sync with her core on note
@@ -441,7 +502,7 @@ export class Midasus {
     return { x: x0 - 8, y: y0 - 8, w: x1 - x0 + 16, h: y1 - y0 + 16 };
   }
 
-  draw(ctx, particleMul = 1, lights = null) {
+  draw(ctx, particleMul = 1, lights = null, qualityLevel = 0) {
     // Only DEEP_SPACE hands rendering to BiomeManager's tiny comet-head dot
     // (drawDeepSky) -- WINDUP/ASCENT/REENTRY render right here, in the
     // character layer, in front of the mountains, where the player is
@@ -515,6 +576,8 @@ export class Midasus {
       widthBase: 2.1, widthGlow: 2.4,
       lights, // Movement VII: celestial + ground pulses + Midio (never her own glow -- see Renderer._drawTrioCast)
     });
+
+    if (this._kit && qualityLevel < TWINKLE_OFF_LEVEL) this._drawTwinkle(ctx, particleMul, rot, this.pulse * DRAW_SCALE * presScale);
 
     // The baby stars ride on top of her pass — small enough never to mask her.
     this.babies.draw(ctx, this.hue, this.rest);

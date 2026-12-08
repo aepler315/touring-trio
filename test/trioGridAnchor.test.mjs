@@ -396,7 +396,9 @@ test('the sync score trusts the analysis bar phase only at a confident downbeat,
   const weak = scoreTrioSync({ TrioPerformance, song: trioSongInputs({ ...data, downbeatConfidence: DOWNBEAT_MIN_CONFIDENCE - .3 }) });
   assert.equal(weak.downbeatSource, 'unreliable');
   assert.equal(weak.characters.midio.downbeatRatio, null, 'a doubtful bar phase scores no downbeat ratio');
-  assert.equal(weak.characters.midio.downbeatRatioRaw, confident.characters.midio.downbeatRatio, 'the raw number is kept for reference');
+  // The raw number is kept for reference. (Not equal to the confident run's:
+  // since M3 the per-beat dip is weighted by the downbeat-tempered metre.)
+  assert.ok(Number.isFinite(weak.characters.midio.downbeatRatioRaw), 'the raw number is kept for reference');
   // Ground truth: the fixture's own beats (from 0, four per bar).
   const truth = scoreTrioSync({ TrioPerformance, song: trioSongInputs(data), truth: { bpm: 120 } });
   assert.equal(truth.downbeatSource, 'truth');

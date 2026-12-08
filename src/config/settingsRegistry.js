@@ -308,6 +308,20 @@ export const SETTINGS = Object.freeze([
     persist: 'saved', storage: unified('trioGroove'), lifecycle: 'reload',
     requires: [{ id: 'touringScene', is: true, reason: 'Only the Touring Trio stage has the trio.' }],
   },
+  {
+    id: 'broshiAccent', url: 'broshiAccent', section: 'landscape', group: 'Touring Trio', tier: 'developer', maturity: 'experimental',
+    label: 'Broshi hop accent', type: 'enum', default: 'apex',
+    options: [
+      { value: 'apex', label: 'Apex — top of the hop on the note' },
+      { value: 'touchdown', label: 'Touchdown — landing on the note' },
+    ],
+    description: 'Where Broshi’s hop meets the note it answers while the song grid is live: the top of the hop (apex, the previous timing) or the landing (touchdown). An owner A/B; the default stays apex until it is decided. The trio is built once per song, so a change applies after reload.',
+    persist: 'saved', storage: unified('broshiAccent'), lifecycle: 'reload',
+    requires: [
+      { id: 'touringScene', is: true, reason: 'Only the Touring Trio stage has the trio.' },
+      { id: 'trioGroove', is: 'groove', reason: 'The accent follows the song grid, which only Groove mode uses.' },
+    ],
+  },
   // ---- Appearance
   {
     id: 'pixelGrid', url: 'pixelGrid', section: 'appearance', group: 'Resolution', tier: 'basic', maturity: 'stable',

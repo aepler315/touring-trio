@@ -37,9 +37,14 @@ function beatTimes(segments, durationMs) {
  * @param {boolean} [o.build]      a crescendo into the second half (buildUp)
  * @param {boolean} [o.leads]      loud lead notes on Midio's lane at irregular
  *   times, 200-1100 ms apart (they trigger his air jumps)
+ * @param {boolean} [o.hats]       a closed hat once per beat (default true)
+ * @param {number} [o.hatPhase]    where in the beat that hat falls (.5: straight
+ *   eighths; .66: a shuffle)
+ * @param {'all'|null} [o.snares]  'all' puts a snare on every beat (default: on
+ *   the non-kick beats of 1&3 and waltz patterns only)
  */
 export function gridSong({ bpm = 120, numerator = 4, bars = 32, confidence = .9, kicks = 'four',
-  freeTime = false, drift = false, build = false, leads = false } = {}) {
+  freeTime = false, drift = false, build = false, leads = false, hats = true, hatPhase = .5, snares = null } = {}) {
   const period = 60000 / bpm;
   const localTempo = [];
   if (drift) {
@@ -65,8 +70,8 @@ export function gridSong({ bpm = 120, numerator = 4, bars = 32, confidence = .9,
     const swellVel = build ? Math.min(1, .35 + .65 * Math.max(0, (bar - bars * .25) / (bars * .5))) : .85;
     const kick = kicks === 'four' ? true : kicks === 'oneThree' ? pos === 0 || pos === 2 : pos === 0;
     if (kick) timeline.push({ tMs, durMs: 80, pitch: 36, vel: pos === 0 ? swellVel : swellVel * .9, role: 'RHYTHM', kick: true, src: 'audio' });
-    timeline.push({ tMs: tMs + beatMs / 2, durMs: 40, pitch: 42, vel: .45, role: 'RHYTHM', kick: false, src: 'audio' });
-    if (kicks !== 'four' && !kick) timeline.push({ tMs, durMs: 60, pitch: 38, vel: .6, role: 'RHYTHM', kick: false, src: 'audio' });
+    if (hats) timeline.push({ tMs: hatPhase === .5 ? tMs + beatMs / 2 : tMs + beatMs * hatPhase, durMs: 40, pitch: 42, vel: .45, role: 'RHYTHM', kick: false, src: 'audio' });
+    if (snares === 'all' || (kicks !== 'four' && !kick)) timeline.push({ tMs, durMs: 60, pitch: 38, vel: .6, role: 'RHYTHM', kick: false, src: 'audio' });
     timeline.push({ tMs: tMs + 12, durMs: beatMs * .8, pitch: 40 + (bar % 4) * 2, vel: .7, role: 'BASS', lane: Lane.BROSHI, src: 'audio' });
     if (pos % 2 === 0) timeline.push({ tMs: tMs + beatMs * .25, durMs: beatMs, pitch: 64 + (i % 7), vel: .7,
       role: 'MELODY', lane: Lane.MIDASUS, src: 'audio', pitchConfidence: .9 });
