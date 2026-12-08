@@ -16,7 +16,6 @@ import { trioSongInputs } from '../src/eval/TrioSyncScore.js';
 import { mulberry32 } from '../src/utils/math.js';
 
 const STEP = 1000 / 120;
-const TWO_PI = Math.PI * 2;
 const trioFor = (song, options = {}) => new TrioPerformance({ ...song, paramBus: new ParamBus(), ...options });
 
 /** Everything M3 moves, plus the ensemble clock, for one step. */
