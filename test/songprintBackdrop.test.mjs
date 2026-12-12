@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { synthSong, CHARTS, TAKES } from './helpers/songprintSynth.js';
 import { resample } from '../src/audio/songprint/dsp.js';
+import { songprintDepthPalette, TOURING_WIRE_HUE } from '../src/render/TouringWireframe.js';
 import {
   backdropPrint, isBackdropPrint, snapshotBackdropPrint, BACKDROP_PRINT_VERSION,
 } from '../src/audio/songprint/backdropPrint.js';
@@ -40,6 +41,7 @@ const castGap = (a, b) => {
   const c = touringToneCast(a), d = touringToneCast(b);
   return Math.hypot(c.da - d.da, c.db - d.db);
 };
+const hueGap = (a, b) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
 
 test('the same recording always gives the same backdrop print, Float32-exact', () => {
   const again = backdropPrint([audio.lantern], RATE);
@@ -71,6 +73,31 @@ test('another recording of a song keeps its range and changes its light', () => 
   // A dark take warms the light, a bright one cools it: well past the visible step.
   assert.ok(touringToneCast(print.lantern).db > 0 && touringToneCast(print.lanternBright).db < 0);
   assert.ok(castGap(print.lanternBright, print.lantern) > 0.03);
+});
+
+test('Songprint changes the color of each depth band while keeping the bands distinct', () => {
+  const studio = songprintDepthPalette(print.lantern);
+  const bright = songprintDepthPalette(print.lanternBright);
+  assert.deepEqual(songprintDepthPalette(snapshotBackdropPrint(print.lantern)), studio);
+  for (const palette of [studio, bright]) {
+    assert.ok(hueGap(palette.far.crestHue, palette.near.crestHue) >= 24);
+    assert.ok(hueGap(palette.near.crestHue, palette.foothills.crestHue) >= 24);
+    assert.ok(palette.far.saturation < palette.near.saturation);
+    assert.ok(palette.far.crestLight < palette.near.crestLight);
+  }
+  for (const layer of ['far', 'near', 'foothills', 'ridge']) {
+    assert.ok(hueGap(studio[layer].crestHue, bright[layer].crestHue) > 12);
+    assert.ok(hueGap(studio[layer].crestHue, studio[layer].bodyHue) >= 5);
+    assert.ok(studio[layer].webLight < studio[layer].crestLight);
+  }
+});
+
+test('unavailable Songprint keeps a separated cyan-based depth palette', () => {
+  const fallback = songprintDepthPalette(null);
+  assert.equal(fallback.hue, TOURING_WIRE_HUE);
+  assert.deepEqual(songprintDepthPalette({ tilt: Infinity, curve: 0 }), fallback);
+  assert.ok(hueGap(fallback.far.crestHue, fallback.near.crestHue) >= 24);
+  assert.ok(hueGap(fallback.near.crestHue, fallback.foothills.crestHue) >= 24);
 });
 
 test('transposing a song keeps its range: the outline is turned by its own tonal centre', () => {

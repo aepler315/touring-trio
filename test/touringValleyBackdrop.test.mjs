@@ -39,6 +39,28 @@ test('the baked route stays registered at the visible cast origin inside the ove
   }
 });
 
+test('the same landform crosses the frame fastest in the foothills and slowest in the far range', () => {
+  const skyline = Array.from({ length: 401 }, (_, i) => Math.max(0, 1 - Math.abs(i - 200) / 22));
+  const peakValley = { ...valley, nearSkyline: skyline, farSkyline: skyline };
+  const peakX = (progress, layer) => {
+    const geometry = touringValleyGeometry(peakValley, viewport, progress);
+    const relief = (point, i) => layer === 'foothills' ? geometry.shoreline[i].y - point.y : -point.y;
+    let peakIndex = 0;
+    for (const [index, point] of geometry[layer].entries()) {
+      if (relief(point, index) > relief(geometry[layer][peakIndex], peakIndex)) peakIndex = index;
+    }
+    return geometry[layer][peakIndex].x;
+  };
+  const travel = layer => peakX(.47, layer) - peakX(.53, layer);
+  const backgroundTravel = travel('far');
+  const surveyedTravel = travel('near');
+  const foothillTravel = travel('foothills');
+  assert.ok(backgroundTravel > 0 && backgroundTravel < surveyedTravel * .55,
+    `the far crest should drift well behind the near ridge (${backgroundTravel} vs ${surveyedTravel}px)`);
+  assert.ok(foothillTravel > surveyedTravel * 1.35,
+    `the foothill crest should pass the near ridge (${foothillTravel} vs ${surveyedTravel}px)`);
+});
+
 test('the stage lens narrows the panorama while keeping the closer ridge in front of the distant crest', () => {
   const { near, far, start, end, waterY } = touringValleyGeometry(PEND_OREILLE_VALLEY, viewport, .5);
   assert.ok(end - start < .28, 'the visible span should let the measured relief read at stage scale');
